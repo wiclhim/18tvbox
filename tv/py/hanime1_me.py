@@ -1,5 +1,6 @@
 # -*- coding: utf-8 -*-
 """清單只保留影片編號，正片與畫質以原站播放器為準。"""
+import re
 import time
 from html.parser import HTMLParser
 from urllib.parse import parse_qs, quote, urljoin, urlsplit
@@ -87,6 +88,7 @@ class _Player(HTMLParser):
         self.inside = False
         self.sources = {}
         self.meta = {}
+        self.error = ""
 
     def handle_starttag(self, tag, attrs):
         a = dict(attrs)
@@ -94,13 +96,18 @@ class _Player(HTMLParser):
             self.meta[a["property"]] = a.get("content") or ""
         if tag == "video":
             self.inside = a.get("id") == "player"
-        if self.inside and tag == "source":
-            size = a.get("size") or ""
-            src = a.get("src") or ""
+            if self.inside and a.get("poster"):
+                self.meta.setdefault("og:image", a["poster"])
+        if self.inside and tag in ("video", "source"):
+            size = (a.get("size") or a.get("label") or "").strip().rstrip("Pp")
+            src = (a.get("src") or a.get("data-src") or "").strip()
             url = urlsplit(src)
-            if (size.isdigit() and len(size) <= 4 and url.scheme in ("", "https")
-                    and url.path.lower().endswith(".mp4") and "/jmpres/" not in url.path):
-                self.sources[size] = src
+            if (url.scheme in ("", "https") and url.path.lower().endswith(".mp4")
+                    and "/jmpres/" not in url.path.lower()):
+                if size.isdigit() and len(size) <= 4:
+                    self.sources[size] = src
+                elif not size:
+                    self.sources.setdefault("auto", src)
 
     def handle_endtag(self, tag):
         if tag == "video":
@@ -122,6 +129,7 @@ class Spider(BaseSpider):
             "Accept-Language": "zh-TW,zh;q=0.9,en;q=0.7",
         }
         self.last_error = ""
+        self.cards_by_id = {}
         self.last_page = None
         self.last_player = None
 
@@ -137,17 +145,42 @@ class Spider(BaseSpider):
     def destroy(self):
         self.session.close()
 
+    @staticmethod
+    def _watch_html(response):
+        # 播放器位於頁首。取得完整 video 後就關閉連線，不等待推薦區載完。
+        buf = bytearray()
+        player_end = re.compile(br"""<video\b[^>]*?\bid\s*=\s*["']player["'][^>]*>.*?</video\s*>""",
+                                re.I | re.S)
+        for block in response.iter_content(chunk_size=8192):
+            buf.extend(block)
+            if len(buf) >= 512 * 1024 or player_end.search(buf):
+                break
+        return buf.decode("utf-8", "replace")
+
     def _get(self, url):
         host = urlsplit(url).netloc
         headers = dict(self.headers, Referer="https://" + host + "/")
         self.last_error = ""
+        watch = urlsplit(url).path == "/watch"
+        response = None
         try:
-            response = self.session.get(url, headers=headers, timeout=10)
+            if watch:
+                response = self.session.get(url, headers=headers, stream=True, timeout=(3, 5))
+            else:
+                response = self.session.get(url, headers=headers, timeout=(4, 7))
+            if response is None:
+                self.last_error = "未收到來源回應"
+                return ""
             if response.status_code != 200:
                 self.last_error = "HTTP " + str(response.status_code)
                 return ""
-            text = response.content.decode("utf-8", "replace")
-            if "<title>Just a moment" in text or "cf-chl-widget" in text:
+            final_url = getattr(response, "url", None)
+            if watch and isinstance(final_url, str) and urlsplit(final_url).path.rstrip("/") != "/watch":
+                self.last_error = "原站未提供播放頁"
+                return ""
+            text = self._watch_html(response) if watch else response.content.decode("utf-8", "replace")
+            if ("<title>Just a moment" in text or "cf-chl-widget" in text
+                    or "cf-challenge" in text or "<title>Attention Required" in text):
                 self.last_error = "來源要求驗證"
                 return ""
             return text
@@ -159,6 +192,9 @@ class Spider(BaseSpider):
             self.last_error = "無法連線"
         except requests.RequestException as exc:
             self.last_error = type(exc).__name__
+        finally:
+            if watch and response is not None:
+                response.close()
         return ""
 
     def _listing(self, url):
@@ -171,6 +207,10 @@ class Spider(BaseSpider):
             parser.feed(page)
             parser.close()
         if parser.items:
+            for item in parser.items:
+                self.cards_by_id[item["vod_id"]] = item
+            while len(self.cards_by_id) > 180:
+                del self.cards_by_id[next(iter(self.cards_by_id))]
             # 相容此頻道原有的收藏與播放紀錄。
             for item in parser.items:
                 item["vod_id"] = self.HOST + "/watch?v=" + item["vod_id"]
@@ -207,46 +247,88 @@ class Spider(BaseSpider):
         return {'list': items, 'page': page, 'pagecount': page + int(bool(items)),
                 'limit': len(items), 'total': 0}
 
+    @staticmethod
+    def _video_id(value):
+        # 不同版本的 TVBox 可能傳入數字、路徑，或帶其他查詢參數的舊收藏。
+        if re.fullmatch(r"[0-9]+", value):
+            return value
+        try:
+            url = urlsplit(value)
+        except ValueError:
+            return ""
+        if url.path.rstrip("/") != "/watch":
+            return ""
+        vid = parse_qs(url.query).get("v", [""])[0]
+        return vid if re.fullmatch(r"[0-9]+", vid) else ""
+
     def _player(self, vid):
         if (self.last_player and self.last_player[0] == vid
                 and time.monotonic() - self.last_player[1] < 20):
             return self.last_player[2]
         data = _Player()
         page = self._get(self.HOST + "/watch?v=" + vid)
+        data.error = self.last_error
         if page:
-            data.feed(page)
-            data.close()
+            try:
+                data.feed(page)
+                data.close()
+            except (ValueError, AssertionError):
+                data.error = "播放頁格式無法辨識"
             if data.sources:
                 self.last_player = (vid, time.monotonic(), data)
         return data
 
+    @staticmethod
+    def _levels(data):
+        return sorted(data.sources, key=lambda q: (q != "720", -int(q) if q.isdigit() else 0))
+
     def detailContent(self, ids):
-        value = str(ids[0]) if ids else ""
-        prefix = self.HOST + "/watch?v="
-        vid = value[len(prefix):] if value.startswith(prefix) else value
-        if not vid.isdigit():
+        if not ids:
             return {"list": []}
+        value = str(ids if isinstance(ids, (str, int)) else ids[0]).strip()
+        if value == "status":
+            error = self.last_error or "請回分類重新載入"
+            return {"list": [{"vod_id": value, "vod_name": self.NAME + " " + error,
+                              "vod_content": error, "vod_play_from": "", "vod_play_url": ""}]}
+        vid = self._video_id(value)
+        if not vid:
+            return {"list": []}
+
+        # 影片資訊與播放網址分開處理，避免連線異常時整張詳情卡消失。
+        card = self.cards_by_id.get(vid, {})
         data = self._player(vid)
-        if not data.sources:
-            return {"list": []}
-        levels = sorted(data.sources, key=lambda q: (q != "720", -int(q)))
-        episodes = [q + "P$" + vid + "@" + q for q in levels]
-        return {"list": [{
-            "vod_id": value, "vod_name": data.meta.get("og:title") or vid,
-            "vod_pic": data.meta.get("og:image", ""),
-            "vod_play_from": self.NAME, "vod_play_url": "#".join(episodes),
-        }]}
+        title = data.meta.get("og:title") or card.get("vod_name") or self.NAME + " " + vid
+        image = data.meta.get("og:image") or card.get("vod_pic", "")
+        detail = {"vod_id": value, "vod_name": title, "vod_pic": urljoin(self.HOST, image) if image else "",
+                  "vod_remarks": card.get("vod_remarks", ""), "vod_play_from": "", "vod_play_url": ""}
+        if data.sources:
+            episodes = [(q + "P" if q.isdigit() else "自動") + "$" + vid + "@" + q
+                        for q in self._levels(data)]
+            detail.update(vod_play_from=self.NAME + " 直連", vod_play_url="#".join(episodes))
+        else:
+            error = data.error or "原站未提供可辨識的正片來源"
+            detail.update(vod_content="播放頁讀取失敗（" + error + "）", vod_remarks=error)
+            if data.error in ("連線逾時", "無法連線", "未收到來源回應"):
+                # TVBox 在要求播放時可再試一次。拒絕存取及驗證頁不自動重試。
+                detail.update(vod_play_from=self.NAME + "$$$原站網頁",
+                              vod_play_url="重新連線$" + vid + "@retry$$$原站播放$" + vid + "@page")
+        return {"list": [detail]}
 
     def playerContent(self, flag, id, vipFlags):
-        value = str(id or "")
-        if value.startswith(self.HOST + "/watch?v="):
-            value = value[len(self.HOST + "/watch?v="):].replace("|", "@", 1)
-        vid, _, q = value.partition("@")
-        if not vid.isdigit() or not q.isdigit():
+        value = str(id or "").strip()
+        raw, _, q = value.rpartition("|" if "|" in value else "@")
+        vid = self._video_id(raw)
+        if not vid or not (q.isdigit() or q in ("auto", "retry", "page")):
             return {"parse": 0, "url": ""}
         page = self.HOST + "/watch?v=" + vid
-        src = self._player(vid).sources.get(q)
+        if q == "page":
+            return {"parse": 1, "playUrl": "", "url": page,
+                    "header": {"User-Agent": self.headers["User-Agent"]}}
+        data = self._player(vid)
+        if q == "retry" and data.sources:
+            q = self._levels(data)[0]
+        src = data.sources.get(q)
         if not src:
-            return {"parse": 0, "url": ""}
+            return {"parse": 0, "url": "", "msg": data.error or "原站未提供此畫質"}
         return {"parse": 0, "playUrl": "", "url": urljoin(page, src),
                 "header": {"User-Agent": self.headers["User-Agent"], "Referer": page}}

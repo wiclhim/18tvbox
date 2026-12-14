@@ -5,6 +5,8 @@ import unittest
 from unittest.mock import Mock, patch
 from urllib.parse import parse_qs, urlsplit
 
+import requests
+
 
 def load_spider(name):
     path = Path(__file__).resolve().parents[1] / "tv" / "py" / (name + ".py")
@@ -71,6 +73,72 @@ class HanimeTests(unittest.TestCase):
         self.assertEqual(len(calls), 1)
         s.fetch = lambda url, headers: response("<html></html>")
         self.assertEqual(s.searchContent("no results", False)["list"], [])
+
+    def test_card_survives_blocked_detail(self):
+        for name in ("Hanime", "hanime1_me"):
+            for status, html, error in ((403, "denied", "403"), (200, "<title>Just a moment", "驗證"),
+                                        (200, "<video></video>", "正片來源")):
+                with self.subTest(name=name, status=status, error=error):
+                    s = load_spider(name)
+                    self.addCleanup(s.destroy)
+                    watch = response(html, status)
+                    watch.iter_content.return_value = [watch.content]
+                    s.session.get = Mock(side_effect=[response(self.CARD), watch])
+                    item = s.homeVideoContent()["list"][0]
+                    detail = s.detailContent([item["vod_id"]])["list"][0]
+                    self.assertEqual(detail["vod_name"], item["vod_name"])
+                    self.assertEqual(detail["vod_pic"], item["vod_pic"])
+                    self.assertIn(error, detail["vod_content"])
+                    self.assertFalse(detail["vod_play_url"])
+                    self.assertEqual(s.session.get.call_count, 2)
+                    watch.close.assert_called_once()
+
+    def test_timeout_retries_on_play(self):
+        s = load_spider("Hanime")
+        self.addCleanup(s.destroy)
+        watch = response(self.PLAYER)
+        watch.iter_content.return_value = [watch.content]
+        s.fetch = Mock(side_effect=[response(self.CARD), requests.Timeout(), watch])
+        item = s.homeVideoContent()["list"][0]
+        detail = s.detailContent(item["vod_id"])["list"][0]
+        self.assertEqual(detail["vod_name"], "A & B")
+        self.assertIn("連線逾時", detail["vod_content"])
+        first, second = detail["vod_play_url"].split("$$$")
+        replay = s.playerContent("Hanime", first.split("$")[1], [])
+        self.assertEqual(replay["url"], "https://cdn.example/movie.mp4?a=1&b=2")
+        website = s.playerContent("原站網頁", second.split("$")[1], [])
+        self.assertEqual(website["url"], s.HOST + "/watch?v=123")
+        self.assertEqual(website["parse"], 1)
+        self.assertEqual(s.fetch.call_count, 3)
+        self.assertTrue(s.fetch.call_args[1]["verify"])
+
+    def test_partial_response_and_old_client(self):
+        def chunks():
+            yield b'<video id="player"><source label="720p" data-src="/main.mp4"></vi'
+            yield b'deo>'
+            raise AssertionError("should not download the rest of the page")
+
+        s = load_spider("Hanime")
+        self.addCleanup(s.destroy)
+        s.fetch = lambda url, headers: response(self.CARD)
+        watch = response("")
+        watch.iter_content.return_value = chunks()
+        s.session.get = Mock(return_value=watch)
+        for ident in ("123", [123], "/watch?v=123", [s.HOST + "/watch?v=123&lang=zh"]):
+            self.assertEqual(s.detailContent(ident)["list"][0]["vod_play_url"], "720P$123@720")
+        self.assertEqual(s.session.get.call_count, 1)
+        watch.close.assert_called_once()
+
+    def test_listing_timeout_uses_original_site_temporarily(self):
+        s = load_spider("Hanime")
+        self.addCleanup(s.destroy)
+        s.fetch = Mock(side_effect=requests.Timeout())
+        s.session.get = Mock(return_value=response(self.CARD))
+        for pg in (1, 2):
+            items = s.categoryContent("latest_rank", pg, False, {})["list"]
+            self.assertEqual(items[0]["vod_id"], "123")
+            self.assertTrue(s.session.get.call_args[0][0].startswith(s.HOST + "/search?"))
+        self.assertEqual(s.fetch.call_count, 1)
 
 
 class AcgTests(unittest.TestCase):
