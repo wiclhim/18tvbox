@@ -38,6 +38,8 @@ class Spider(Spider):
     ua='Mozilla/5.0 (Linux; Android 11; M2012K10C Build/RP1A.200720.011; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/87.0.4280.141 Mobile Safari/537.36;SuiRui/twitter/ver=1.4.4'
 
     def homeContent(self, filter):
+        if not self.host:
+            return {"class": [], "list": []}
         data = self.fetch(f'{self.host}/api/video/classifyList', headers=self.headers()).json()['encData']
         data1 = self.aes(data)
         result = {'filters': {"1": [{"key": "fl", "name": "分類",
@@ -79,6 +81,8 @@ class Spider(Spider):
         pass
 
     def categoryContent(self, tid, pg, filter, extend):
+        if not self.host:
+            return {"class": [], "list": []}
         path = f'/api/video/queryVideoByClassifyId?pageSize=20&page={pg}&classifyId={tid}&sortType={extend.get("fl", "1")}'
         if 'click' in tid:
             path = f'/api/video/queryPersonVideoByType?pageSize=20&page={pg}&userId={tid.replace("click", "")}'
@@ -102,6 +106,8 @@ class Spider(Spider):
         return result
 
     def detailContent(self, ids):
+        if not self.host:
+            return {"class": [], "list": []}
         vid = ids[0].replace('click', '').split('?')
         path = f'/api/video/can/watch?videoId={vid[0]}'
         data = self.fetch(f'{self.host}{path}', headers=self.headers()).json()['encData']
@@ -114,6 +120,8 @@ class Spider(Spider):
         return result
 
     def searchContent(self, key, quick, pg='1'):
+        if not self.host:
+            return {"class": [], "list": []}
         path = f'/api/search/keyWord?pageSize=20&page={pg}&searchWord={quote(key)}&searchType=1'
         data = self.fetch(f'{self.host}{path}', headers=self.headers()).json()['encData']
         data1 = self.aes(data)['videoList']
@@ -173,7 +181,7 @@ class Spider(Spider):
 
     def gettoken(self, i=0, max_attempts=10):
         if i >= len(self.hs) or i >= max_attempts:
-            return ''
+            return '', '', ''
         current_domain = f"https://{''.join(random.choices(string.ascii_lowercase + string.digits, k=random.randint(5, 10)))}.{self.hs[i]}.work"
         try:
             url = f'{current_domain}/api/user/traveler'
@@ -191,7 +199,7 @@ class Spider(Spider):
                 'code': '##X-4m6Goo4zzPi1hF##',
                 'chCode': 'tt09'
             }
-            response = self.post(url, json=data, headers=headers)
+            response = self.post(url, json=data, headers=headers, timeout=8)
             response.raise_for_status()
             data1 = response.json()['data']
             return data1['token'], data1['imgDomain'], current_domain

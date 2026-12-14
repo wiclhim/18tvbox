@@ -541,7 +541,7 @@ class Spider(Spider):
                         string = domain + ('' if string.startswith('/') else '/') + string
                     lines[index] = self.proxy(string, string.split('.')[-1].split('?')[0])
             data = '\n'.join(lines)
-            return [200, "application/vnd.apple.mpegur", data]
+            return [200, "application/vnd.apple.mpegurl", data]
         except Exception as e:
             print(f"m3Proxy error: {e}")
             return [500, "text/plain", f"m3u8 proxy error: {str(e)}".encode()]

@@ -263,7 +263,7 @@ class Spider(Spider):
                     string = domain + ('' if string.startswith('/') else '/') + string
                 lines[index] = self.proxy(string, string.split('.')[-1].split('?')[0])
         data = '\n'.join(lines)
-        return [200, "application/vnd.apple.mpegur", data]
+        return [200, "application/vnd.apple.mpegurl", data]
 
     def tsProxy(self, url):
         data = requests.get(url, headers=self.headers, proxies=self.proxies, stream=True)

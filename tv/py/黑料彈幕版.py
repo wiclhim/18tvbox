@@ -2,27 +2,49 @@
 import json,re,sys,base64,requests,threading,time,random,colorsys
 from Crypto.Cipher import AES
 from pyquery import PyQuery as pq
-from urllib.parse import quote, unquote
+from urllib.parse import quote, unquote, urljoin, urlparse
 sys.path.append('..')
 from base.spider import Spider
 
 class Spider(Spider):
     SELECTORS=['.video-item','.video-list .item','.list-item','.post-item']
     def getName(self):return"黑料不打烊"
-    def init(self,extend=""):pass
+    host = "https://heiliao.com"
+
+    def init(self, extend=""):
+        # 和同站的 heiliao.py 共用站方發布頁，固定網址保留為備援。
+        try:
+            page = requests.get("https://hlwh3.com/", timeout=8)
+            page.raise_for_status()
+            mirrors = pq(page.content)("a.tz-line[href]").items()
+            for link in list(mirrors)[:3]:
+                target = urlparse(link.attr("href"))
+                if target.scheme != "https" or not target.hostname or target.username:
+                    continue
+                origin = "https://" + target.hostname
+                try:
+                    res = requests.get(origin + "/", timeout=6)
+                    if res.ok and "video-item" in res.text:
+                        self.host = origin
+                        break
+                except requests.RequestException:
+                    continue
+        except (requests.RequestException, ValueError):
+            pass
+
     def homeContent(self,filter):
         cateManual={"最新黑料":"hlcg","今日熱瓜":"jrrs","每日TOP10":"mrrb","反差女友":"fczq","校園黑料":"xycg","網紅黑料":"whhl","明星醜聞":"mxcw","原創社區":"ycsq","推特社區":"ttsq","社會新聞":"shxw","官場爆料":"gchl","影視短劇":"ysdj","全球奇聞":"qqqw","黑料課堂":"hlkt","每日大賽":"mrds","激情小說":"jqxs","桃圖雜誌":"ttzz","深夜綜藝":"syzy","獨家爆料":"djbl"}
         return{'class':[{'type_name':k,'type_id':v}for k,v in cateManual.items()]}
     def homeVideoContent(self):return{}
     def categoryContent(self,tid,pg,filter,extend):
-        url=f'https://heiliao.com/{tid}/'if int(pg)==1 else f'https://heiliao.com/{tid}/page/{pg}/'
+        url=f'{self.host}/{tid}/'if int(pg)==1 else f'{self.host}/{tid}/page/{pg}/'
         videos=self.get_list(url)
         return{'list':videos,'page':pg,'pagecount':9999,'limit':90,'total':999999}
     def fetch_and_decrypt_image(self,url):
         try:
             if url.startswith('//'):url='https:'+url
-            elif url.startswith('/'):url='https://heiliao.com'+url
-            r=requests.get(url,headers={'User-Agent':'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/135.0.7049.96 Safari/537.36','Referer':'https://heiliao.com/'},timeout=15,verify=False)
+            elif url.startswith('/'):url=self.host + url
+            r=requests.get(url,headers=self._headers(),timeout=15,verify=False)
             if r.status_code!=200:return b''
             return AES.new(b'f5d965df75336270',AES.MODE_CBC,b'97b60394abc2fbe1').decrypt(r.content)
         except: return b''
@@ -36,7 +58,7 @@ class Spider(Spider):
     def _abs(self,u:str)->str:
         if not u:return''
         if u.startswith('//'):return'https:'+u
-        if u.startswith('/'):return'https://heiliao.com'+u
+        if u.startswith('/'):return self.host + u
         return u
     def e64(self,s:str)->str:
         try:return base64.b64encode((s or'').encode()).decode()
@@ -45,7 +67,7 @@ class Spider(Spider):
         try:return base64.b64decode((s or'').encode()).decode()
         except:return''
     def _img(self,img_node):
-        u=''if img_node is None else(img_node.attr('src')or img_node.attr('data-src')or'')
+        u = '' if img_node is None else (img_node.attr('z-image-loader-url') or img_node.attr('data-src') or img_node.attr('src') or '')
         enc=''if img_node is None else self._extract_img_from_onload(img_node)
         t=enc or u
         return f"{self.getProxyUrl()}&url={self.e64(t)}&type=hlimg"if t and(enc or self._should_decrypt(t))else self._abs(t)
@@ -53,15 +75,18 @@ class Spider(Spider):
         vids=[]
         for sel in self.SELECTORS:
             for it in root(sel).items():
-                title=it.find('.title, h3, h4, .video-title').text()
+                title = it.find('.title, h3, h4, .video-title').text() or it.find('img').attr('alt')
                 if not title:continue
-                link=it.find('a').attr('href')
+                link = it.find('a[href*="/archives/"]').attr('href') or it.find('a').attr('href')
                 if not link:continue
                 vids.append({'vod_id':self._abs(link),'vod_name':title,'vod_pic':self._img(it.find('img')),'vod_remarks':it.find('.date, .time, .remarks, .duration').text()or''})
             if vids:break
         return vids
     def detailContent(self,array):
-        tid=array[0];url=tid if tid.startswith('http')else f'https://heiliao.com{tid}'
+        tid = array[0]
+        url = urljoin(self.host + '/', tid)
+        if self._extract_article_id(tid):
+            url = f"{self.host}/archives/{self._extract_article_id(tid)}/"
         rsp=self.fetch(url)
         if not rsp:return{'list':[]}
         rsp.encoding='utf-8';html_text=rsp.text
@@ -80,75 +105,61 @@ class Spider(Spider):
         if root_text:
             detail=root_text('meta[name="description"]').attr('content')or''
             if not detail:detail=root_text('.content').text()[:200]
-        play_from,play_url=[],[]
+        article_id = self._extract_article_id(url)
+        tracks = {}
         if root_content:
-            for i,p in enumerate(root_content('.dplayer').items()):
-                c=p.attr('config')
-                if not c:continue
-                try:s=(c.replace('&quot;','"').replace('&#34;','"').replace('&amp;','&').replace('&#38;','&').replace('&lt;','<').replace('&#60;','<').replace('&gt;','>').replace('&#62;','>'));u=(json.loads(s).get('video',{})or{}).get('url','')
-                except:m=re.search(r'"url"\s*:\s*"([^"]+)"',c);u=m.group(1)if m else''
-                if u:
-                    u=u.replace('\\/','/');u=self._abs(u)
-                    # Extract article ID for danmaku
-                    article_id = self._extract_article_id(tid)
-                    if article_id:
-                        play_from.append(f'視頻{i+1}');play_url.append(f"{article_id}_dm_{u}")
-                    else:
-                        play_from.append(f'視頻{i+1}');play_url.append(u)
-        if not play_url:
-            for pat in[r'https://hls\.[^"\']+\.m3u8[^"\']*',r'https://[^"\']+\.m3u8\?auth_key=[^"\']+',r'//hls\.[^"\']+\.m3u8[^"\']*']:
-                for u in re.findall(pat,html_text):
-                    u=self._abs(u)
-                    article_id = self._extract_article_id(tid)
-                    if article_id:
-                        play_from.append(f'視頻{len(play_from)+1}');play_url.append(f"{article_id}_dm_{u}")
-                    else:
-                        play_from.append(f'視頻{len(play_from)+1}');play_url.append(u)
-                    if len(play_url)>=3:break
-                if play_url:break
-        if not play_url:
-            js_patterns=[r'video[\s\S]{0,500}?url[\s"\'`:=]+([^"\'`\s]+)',r'videoUrl[\s"\'`:=]+([^"\'`\s]+)',r'src[\s"\'`:=]+([^"\'`\s]+\.m3u8[^"\'`\s]*)']
-            for pattern in js_patterns:
-                js_urls=re.findall(pattern,html_text)
-                for js_url in js_urls:
-                    if'.m3u8'in js_url:
-                        if js_url.startswith('//'):js_url='https:'+js_url
-                        elif js_url.startswith('/'):js_url='https://heiliao.com'+js_url
-                        elif not js_url.startswith('http'):js_url='https://'+js_url
-                        article_id = self._extract_article_id(tid)
-                        if article_id:
-                            play_from.append(f'視頻{len(play_from)+1}');play_url.append(f"{article_id}_dm_{js_url}")
-                        else:
-                            play_from.append(f'視頻{len(play_from)+1}');play_url.append(js_url)
-                        if len(play_url)>=3:break
-                if play_url:break
-        if not play_url:
-            article_id = self._extract_article_id(tid)
-            example_url = "https://hls.obmoti.cn/videos5/b9699667fbbffcd464f8874395b91c81/b9699667fbbffcd464f8874395b91c81.m3u8?auth_key=1760372539-68ed273b94e7a-0-3a53bc0df110c5f149b7d374122ef1ed&v=2"
-            if article_id:
-                play_from.append('示例視頻');play_url.append(f"{article_id}_dm_{example_url}")
-            else:
-                play_from.append('示例視頻');play_url.append(example_url)
-        return{'list':[{'vod_id':tid,'vod_name':title,'vod_pic':pic,'vod_content':detail,'vod_play_from':'$$$'.join(play_from),'vod_play_url':'$$$'.join(play_url)}]}
-    def searchContent(self,key,quick,pg="1"):
-        rsp=self.fetch(f'https://heiliao.com/index/search?word={key}')
-        if not rsp:return{'list':[]}
-        return{'list':self._parse_items(pq(rsp.text))}
-    def playerContent(self,flag,id,vipFlags):
-        # Check if this is a danmaku-enabled video
-        if '_dm_' in id:
-            aid, pid = id.split('_dm_', 1)
-            p = 0 if re.search(r'\.(m3u8|mp4|flv|ts|mkv|mov|avi|webm)', pid) else 1
-            if not p:
-                pid = f"{self.getProxyUrl()}&pdid={quote(id)}&type=m3u8"
-            return {'parse': p, 'url': pid, 'header': {"User-Agent":"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/135.0.7049.96 Safari/537.36","Referer":"https://heiliao.com/"}}
-        else:
-            return{"parse":0,"playUrl":"","url":id,"header":{"User-Agent":"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/135.0.7049.96 Safari/537.36","Referer":"https://heiliao.com/"}}
+            for i, player in enumerate(root_content('.dplayer').items(), 1):
+                try:
+                    config = json.loads(player.attr('config') or player.attr('data-config') or '{}')
+                    video = config.get('video') or {}
+                    sources = video.get('urls') or [{'url': video.get('url')}]
+                    for j, source in enumerate(sources):
+                        raw = source.get('url') if isinstance(source, dict) else source
+                        if not raw:
+                            continue
+                        target = urljoin(url, raw)
+                        if not target.startswith(('https://', 'http://')):
+                            continue
+                        code = f"{article_id}_dm_{target}" if article_id else target
+                        tracks.setdefault(j, []).append(f"第{i}集$" + code)
+                except (ValueError, TypeError, AttributeError):
+                    continue
+        if not tracks:
+            urls = re.findall(r'https?://[^\s"\'<>]+?\.m3u8(?:\?[^\s"\'<>]*)?', html_text.replace('\\/', '/'))
+            for i, target in enumerate(dict.fromkeys(urls), 1):
+                code = f"{article_id}_dm_{target}" if article_id else target
+                tracks.setdefault(0, []).append(f"第{i}集$" + code)
+        return {'list': [{
+            'vod_id': tid, 'vod_name': title, 'vod_pic': pic, 'vod_content': detail,
+            'vod_play_from': '$$$'.join('主線' if j == 0 else f'備用{j}' for j in tracks) or '網頁',
+            'vod_play_url': '$$$'.join('#'.join(group) for group in tracks.values()) or '原文$' + url,
+        }]}
+
+    def searchContent(self, key, quick, pg="1"):
+        path = '/' if int(pg or 1) == 1 else f'/page/{int(pg)}/'
+        return {'list': self.get_list(f'{self.host}{path}?s={quote(key, safe="")}')}
+
+    def playerContent(self, flag, id, vipFlags):
+        target = id.split('_dm_', 1)[-1]
+        direct = urlparse(target).path.lower().endswith(('.m3u8', '.mp4', '.flv', '.ts', '.webm'))
+        if '_dm_' in id and urlparse(target).path.lower().endswith('.m3u8'):
+            target = f"{self.getProxyUrl()}&pdid={quote(id, safe='')}&type=m3u8"
+        return {'parse': 0 if direct else 1, 'url': target, 'header': self._headers()}
+
+    def _headers(self):
+        return {'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/135.0.7049.96 Safari/537.36',
+                'Referer': self.host + '/'}
+
     def get_list(self,url):
-        rsp=self.fetch(url)
-        return[]if not rsp else self._parse_items(pq(rsp.text))
+        try:
+            rsp = self.fetch(url)
+            if not rsp or not rsp.content:
+                return []
+            return self._parse_items(pq(rsp.content))
+        except (requests.RequestException, ValueError):
+            return []
     def fetch(self,url,params=None,cookies=None,headers=None,timeout=5,verify=True,stream=False,allow_redirects=True):
-        h=headers or{"User-Agent":"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/135.0.7049.96 Safari/537.36","Referer":"https://heiliao.com/"}
+        h=headers or self._headers()
         return super().fetch(url,params=params,cookies=cookies,headers=h,timeout=timeout,verify=verify,stream=stream,allow_redirects=allow_redirects)
     def localProxy(self,param):
         try:
@@ -156,8 +167,8 @@ class Spider(Spider):
             if xtype == 'hlimg':
                 url=self.d64(param.get('url'))
                 if url.startswith('//'):url='https:'+url
-                elif url.startswith('/'):url='https://heiliao.com'+url
-                r=requests.get(url,headers={"User-Agent":"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/135.0.7049.96 Safari/537.36","Referer":"https://heiliao.com/"},timeout=15,verify=False)
+                elif url.startswith('/'):url=self.host + url
+                r=requests.get(url,headers=self._headers(),timeout=15,verify=False)
                 if r.status_code!=200:return[404,'text/plain','']
                 b=AES.new(b'f5d965df75336270',AES.MODE_CBC,b'97b60394abc2fbe1').decrypt(r.content)
                 ct='image/jpeg'
@@ -165,19 +176,24 @@ class Spider(Spider):
                 elif b.startswith(b'GIF8'):ct='image/gif'
                 return[200,ct,b]
             elif xtype == 'm3u8':
-                # Handle danmaku-enabled video
-                path, url = unquote(param['pdid']).split('_dm_', 1)
-                data = requests.get(url, headers={"User-Agent":"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/135.0.7049.96 Safari/537.36","Referer":"https://heiliao.com/"}, timeout=10).text
-                lines = data.strip().split('\n')
+                value = param['pdid']
+                if '_dm_http' not in value:
+                    value = unquote(value)
+                path, url = value.split('_dm_', 1)
+                res = requests.get(url, headers=self._headers(), timeout=10)
+                res.raise_for_status()
+                lines = res.content.decode('utf-8-sig').splitlines()
                 times = 0.0
-                for i in lines:
-                    if i.startswith('#EXTINF:'):
-                        times += float(i.split(':')[-1].replace(',', ''))
-                # Start background thread to refresh danmaku
-                thread = threading.Thread(target=self.some_background_task, args=(path, int(times)))
-                thread.start()
-                print('[INFO] 獲取視頻時長成功', times)
-                return [200, 'text/plain', data]
+                for i, line in enumerate(lines):
+                    if line.startswith('#EXTINF:'):
+                        times += float(line.split(':', 1)[1].split(',', 1)[0])
+                    if line.startswith('#'):
+                        lines[i] = re.sub(r'\bURI="([^"]+)"', lambda m: 'URI="' + urljoin(res.url, m[1]) + '"', line)
+                    elif line.strip():
+                        lines[i] = urljoin(res.url, line.strip())
+                if times:
+                    threading.Thread(target=self.some_background_task, args=(path, int(times)), daemon=True).start()
+                return [200, 'application/vnd.apple.mpegurl', '\n'.join(lines)]
             elif xtype == 'hlxdm':
                 # Return danmaku XML for heiliao comments
                 article_id = param.get('path', '')
@@ -203,8 +219,8 @@ class Spider(Spider):
         comments = []
         try:
             for page in range(1, max_pages + 1):
-                url = f"https://heiliao.com/comments/1/{article_id}/{page}.json"
-                resp = requests.get(url, headers={"User-Agent":"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/135.0.7049.96 Safari/537.36","Referer":"https://heiliao.com/"}, timeout=10)
+                url = f"{self.host}/comments/1/{article_id}/{page}.json"
+                resp = requests.get(url, headers=self._headers(), timeout=10)
                 if resp.status_code == 200:
                     data = resp.json()
                     if 'data' in data and 'list' in data['data'] and data['data']['list']:

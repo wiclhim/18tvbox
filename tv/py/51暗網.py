@@ -3,7 +3,7 @@ import re
 import sys
 import hashlib
 from base64 import b64decode, b64encode
-from urllib.parse import urlparse
+from urllib.parse import urlparse, urljoin, quote
 
 import requests
 from Crypto.Cipher import AES
@@ -28,7 +28,7 @@ class Spider(BaseSpider):
             'Connection': 'keep-alive',
             'Cache-Control': 'no-cache',
         }
-        self.host = self.get_working_host()
+        self.host = self.get_working_host().rstrip('/')
         self.headers.update({'Origin': self.host, 'Referer': f"{self.host}/"})
         print(f"使用站點: {self.host}")
 
@@ -126,7 +126,7 @@ class Spider(BaseSpider):
 
     def detailContent(self, ids):
         try:
-            url = ids[0] if ids[0].startswith('http') else f"{self.host}{ids[0]}"
+            url = urljoin(self.host + '/', ids[0])
             response = requests.get(url, headers=self.headers, proxies=self.proxies, timeout=15)
             data = self.getpq(response.text)
             
@@ -269,26 +269,38 @@ class Spider(BaseSpider):
             return [404, 'text/plain', b'']
 
     def proxy(self, data, type='m3u8'):
-        if data and self.proxies: return f"{self.getProxyUrl()}&url={self.e64(data)}&type={type}"
+        if data and self.proxies: return f"{self.getProxyUrl()}&url={quote(self.e64(data), safe='')}&type={type}"
         return data
 
     def m3Proxy(self, url):
-        url = self.d64(url)
-        res = requests.get(url, headers=self.headers, proxies=self.proxies)
-        data = res.text
-        base = res.url.rsplit('/', 1)[0]
+        res = requests.get(self.d64(url), headers=self.headers, proxies=self.proxies, timeout=15)
+        res.raise_for_status()
+        # 依重新導向後的清單位置解析子清單、分段及 URI 屬性。
+        def rewrite(uri, playlist=False):
+            absolute = urljoin(res.url, uri)
+            if not absolute.startswith(('https://', 'http://')):
+                return uri
+            nested = playlist or urlparse(absolute).path.lower().endswith('.m3u8')
+            return self.proxy(absolute, 'm3u8' if nested else 'ts')
+
         lines = []
-        for line in data.split('\n'):
-            if '#EXT' not in line and line.strip():
-                if not line.startswith('http'):
-                    line = f"{base}/{line}"
-                lines.append(self.proxy(line, 'ts'))
-            else:
-                lines.append(line)
-        return [200, "application/vnd.apple.mpegurl", '\n'.join(lines)]
+        variant = False
+        for line in res.content.decode('utf-8-sig').splitlines():
+            line = line.strip()
+            if line.startswith('#'):
+                if line.startswith('#EXT-X-STREAM-INF:'):
+                    variant = True
+                playlist = line.startswith(('#EXT-X-MEDIA:', '#EXT-X-I-FRAME-STREAM-INF:'))
+                line = re.sub(r'\bURI="([^"]+)"', lambda m: 'URI="' + rewrite(m[1], playlist) + '"', line)
+            elif line:
+                line = rewrite(line, variant)
+                variant = False
+            lines.append(line)
+        return [200, 'application/vnd.apple.mpegurl', '\n'.join(lines)]
 
     def tsProxy(self, url):
-        return [200, 'video/mp2t', requests.get(self.d64(url), headers=self.headers, proxies=self.proxies).content]
+        res = requests.get(self.d64(url), headers=self.headers, proxies=self.proxies, timeout=15)
+        return [res.status_code, res.headers.get('Content-Type', 'video/mp2t'), res.content]
 
     def e64(self, text):
         return b64encode(str(text).encode()).decode()
@@ -333,7 +345,7 @@ class Spider(BaseSpider):
         return videos
 
     def getfod(self, id):
-        url = f"{self.host}{id}"
+        url = urljoin(self.host + '/', id)
         data = self.getpq(requests.get(url, headers=self.headers, proxies=self.proxies).text)
         videos = []
         for i, h2 in enumerate(data('.post-content h2').items()):

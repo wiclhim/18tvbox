@@ -12,8 +12,7 @@ from Crypto.Cipher import AES
 from Crypto.Util.Padding import unpad
 from pyquery import PyQuery as pq
 from base64 import b64decode, b64encode
-from pprint import pprint
-from urllib.parse import urlparse, quote, unquote
+from urllib.parse import urlparse, quote, unquote, urljoin
 sys.path.append('..')
 from base.spider import Spider
 
@@ -28,27 +27,23 @@ class Spider(Spider):
             'sec-ch-ua': '"Not/A)Brand";v="8", "Chromium";v="134", "Google Chrome";v="134"',
             'Accept-Language': 'zh-CN,zh;q=0.9'
         }
-        self.host=self.host_late(self.gethosts())
+        self.host = self.get_working_host()
         self.headers.update({'Origin': self.host, 'Referer': f"{self.host}/"})
-        thread = threading.Thread(target=self.getcnh)
-        thread.start()
-
-        pass
 
     def getName(self):
-        pass
+        return '51吸瓜'
 
     def isVideoFormat(self, url):
-        pass
+        return urlparse(url or "").path.lower().endswith((".m3u8", ".mp4", ".ts", ".flv"))
 
     def manualVideoCheck(self):
-        pass
+        return False
 
     def destroy(self):
         pass
 
     def homeContent(self, filter):
-        data=pq(requests.get(self.host, headers=self.headers,proxies=self.proxies).content)
+        data=pq(requests.get(self.host, headers=self.headers,proxies=self.proxies, timeout=12).content)
         result = {}
         classes = []
         for k in list(data('.navbar-nav.mr-auto').children('li').items())[1:-3]:
@@ -68,14 +63,16 @@ class Spider(Spider):
         return result
 
     def homeVideoContent(self):
-        pass
+        return {'list': self.homeContent(False).get('list', [])}
 
     def categoryContent(self, tid, pg, filter, extend):
         if '@folder' in tid:
             id=tid.replace('@folder','')
             videos=self.getfod(id)
         else:
-            data=pq(requests.get(f"{self.host}{tid}{pg}", headers=self.headers,proxies=self.proxies).content)
+            base = urljoin(self.host + '/', tid).rstrip('/')
+            url = f"{base}/{pg}/" if int(pg or 1) > 1 else base + '/'
+            data = pq(requests.get(url, headers=self.headers, proxies=self.proxies, timeout=12).content)
             videos=self.getlist(data('#archive article a'),tid)
         result = {}
         result['list'] = videos
@@ -87,7 +84,7 @@ class Spider(Spider):
 
     def detailContent(self, ids):
         url=ids[0] if ids[0].startswith("http") else f"{self.host}{ids[0]}"
-        data=pq(requests.get(url, headers=self.headers,proxies=self.proxies).content)
+        data=pq(requests.get(url, headers=self.headers,proxies=self.proxies, timeout=12).content)
         vod = {'vod_play_from': '51吸瓜'}
         did = data('script[data-api]').attr('data-api')
         try:
@@ -112,13 +109,15 @@ class Spider(Spider):
         return {'list':[vod]}
 
     def searchContent(self, key, quick, pg="1"):
-        data=pq(requests.get(f"{self.host}/search/{key}/{pg}", headers=self.headers,proxies=self.proxies).content)
+        data=pq(requests.get(f"{self.host}/search/{key}/{pg}", headers=self.headers,proxies=self.proxies, timeout=12).content)
         return {'list':self.getlist(data('#archive article a')),'page':pg}
 
     def playerContent(self, flag, id, vipFlags):
-        did,pid=id.split('_dm_')
+        if '_dm_' not in id:
+            return {'parse': 1, 'url': id, 'header': self.headers}
+        did, pid = id.split('_dm_', 1)
         p=0 if re.search(r'\.(m3u8|mp4|flv|ts|mkv|mov|avi|webm)', pid) else 1
-        if not p:
+        if not p and did not in ('', 'None') and '.m3u8' in pid:
             pid=f"{self.getProxyUrl()}&pdid={quote(id)}&type=m3u8"
         return  {'parse': p, 'url': pid, 'header': self.headers}
 
@@ -126,17 +125,24 @@ class Spider(Spider):
         try:
             xtype=param.get('type','')
             if 'm3u8' in xtype:
-                path,url=unquote(param['pdid']).split('_dm_')
-                data=requests.get(url, headers=self.headers,proxies=self.proxies,timeout=10).text
-                lines = data.strip().split('\n')
-                times=0.0
-                for i in lines:
-                    if i.startswith('#EXTINF:'):
-                        times+=float(i.split(':')[-1].replace(',',''))
-                thread = threading.Thread(target=self.some_background_task, args=(path,int(times)))
-                thread.start()
-                print('[INFO] 獲取視頻時長成功', times)
-                return [200, 'text/plain', data]
+                value = param['pdid']
+                if '_dm_http' not in value:
+                    value = unquote(value)
+                path, url = value.split('_dm_', 1)
+                res = requests.get(url, headers=self.headers, proxies=self.proxies, timeout=10)
+                res.raise_for_status()
+                lines = res.content.decode('utf-8-sig').splitlines()
+                times = 0.0
+                for i, line in enumerate(lines):
+                    if line.startswith('#EXTINF:'):
+                        times += float(line.split(':', 1)[1].split(',', 1)[0])
+                    if line.startswith('#'):
+                        lines[i] = re.sub(r'\bURI="([^"]+)"', lambda m: 'URI="' + urljoin(res.url, m[1]) + '"', line)
+                    elif line.strip():
+                        lines[i] = urljoin(res.url, line.strip())
+                if times:
+                    threading.Thread(target=self.some_background_task, args=(path, int(times)), daemon=True).start()
+                return [200, 'application/vnd.apple.mpegurl', '\n'.join(lines)]
             elif 'xdm' in xtype:
                 url=f"{self.host}{unquote(param['path'])}"
                 res = requests.get(url, headers=self.headers, proxies=self.proxies, timeout=10).json()
@@ -225,127 +231,33 @@ class Spider(Spider):
             print(f"Base64解碼錯誤: {str(e)}")
             return ""
 
-    def gethosts(self):
-        url=self.domin
-        curl=self.getCache('host_51cn')
-        if curl:
-            try:
-                data=pq(requests.get(curl, headers=self.headers, proxies=self.proxies).content)('a').attr('href')
-                if data:
-                    parsed_url = urlparse(data)
-                    url = parsed_url.scheme + "://" + parsed_url.netloc
-            except:
-                pass
+    def get_working_host(self):
+        # 發布頁會輪替站點，僅採用有文章清單的 HTTPS 入口。
+        candidates = []
         try:
-            html = pq(requests.get(url, headers=self.headers, proxies=self.proxies).content)
-            html_pattern = r"Base64\.decode\('([^']+)'\)"
-            html_match = re.search(html_pattern, html('script').eq(-1).text(), re.DOTALL)
-            if not html_match:raise Exception("未找到html")
-            html = pq(b64decode(html_match.group(1)).decode())('script').eq(-4).text()
-            return self.hstr(html)
-        except Exception as e:
-            self.log(f"獲取: {str(e)}")
+            page = requests.get(self.domin, headers=self.headers, proxies=self.proxies, timeout=6)
+            page.raise_for_status()
+            for link in pq(page.content)('a[href]').items():
+                target = urlparse(link.attr('href'))
+                if target.scheme == 'https' and target.hostname and not target.username:
+                    candidates.append('https://' + target.hostname)
+                    if len(candidates) == 4:
+                        break
+        except (requests.RequestException, ValueError):
+            pass
+        candidates += ['https://51cg1.com']
+        for origin in dict.fromkeys(candidates):
             try:
-                data = pq(requests.get(url, headers=self.headers, proxies=self.proxies).content)
-                for a in data('a').items():
-                    href = a.attr('href') or ''
-                    if href.startswith('https://51cg1.com'):
-                        return href.rstrip('/')
-                for a in data('a').items():
-                    href = a.attr('href') or ''
-                    if '51cg' in href and href.startswith('http'):
-                        return href.rstrip('/')
-            except Exception:
-                pass
-            return 'https://51cg1.com'
-
-    def getcnh(self):
-        data=pq(requests.get(f"{self.host}/homeway.html", headers=self.headers,proxies=self.proxies).content)
-        url=data('.post-content[itemprop="articleBody"] blockquote p').eq(0)('a').attr('href')
-        parsed_url = urlparse(url)
-        host = parsed_url.scheme + "://" + parsed_url.netloc
-        self.setCache('host_51cn',host)
-
-    def hstr(self, html):
-        pattern = r"(backupLine\s*=\s*\[\])\s+(words\s*=)"
-        replacement = r"\1, \2"
-        html = re.sub(pattern, replacement, html)
-        data = f"""
-        var Vx = {{
-            range: function(start, end) {{
-                const result = [];
-                for (let i = start; i < end; i++) {{
-                    result.push(i);
-                }}
-                return result;
-            }},
-
-            map: function(array, callback) {{
-                const result = [];
-                for (let i = 0; i < array.length; i++) {{
-                    result.push(callback(array[i], i, array));
-                }}
-                return result;
-            }}
-        }};
-
-        Array.prototype.random = function() {{
-            return this[Math.floor(Math.random() * this.length)];
-        }};
-
-        var location = {{
-            protocol: "https:"
-        }};
-
-        function executeAndGetResults() {{
-            var allLines = lineAry.concat(backupLine);
-            var resultStr = JSON.stringify(allLines);
-            return resultStr;
-        }};
-        {html}
-        executeAndGetResults();
-        """
-        return self.p_qjs(data)
-
-    def p_qjs(self, js_code):
-        try:
-            from com.whl.quickjs.wrapper import QuickJSContext
-            ctx = QuickJSContext.create()
-            result_json = ctx.evaluate(js_code)
-            ctx.destroy()
-            return json.loads(result_json)
-    
-        except Exception as e:
-            self.log(f"執行失敗: {e}")
-            return []
-
-    def get_domains(self):
-        html = pq(requests.get(self.domin, headers=self.headers,proxies=self.proxies).content)
-        html_pattern = r"Base64\.decode\('([^']+)'\)"
-        html_match = re.search(html_pattern, html('script').eq(-1).text(), re.DOTALL)
-        if not html_match:
-            raise Exception("未找到html")
-        html = b64decode(html_match.group(1)).decode()
-        words_pattern = r"words\s*=\s*'([^']+)'"
-        words_match = re.search(words_pattern, html, re.DOTALL)
-        if not words_match:
-            raise Exception("未找到words")
-        words = words_match.group(1).split(',')
-        main_pattern = r"lineAry\s*=.*?words\.random\(\)\s*\+\s*'\.([^']+)'"
-        domain_match = re.search(main_pattern, html, re.DOTALL)
-        if not domain_match:
-            raise Exception("未找到主域名")
-        domain_suffix = domain_match.group(1)
-        domains = []
-        for _ in range(3):
-            random_word = random.choice(words)
-            domain = f"https://{random_word}.{domain_suffix}"
-            domains.append(domain)
-        return domains
+                res = requests.get(origin, headers=self.headers, proxies=self.proxies, timeout=5)
+                if res.ok and res.url.startswith('https://') and pq(res.content)('article h2'):
+                    return urljoin(res.url, '/').rstrip('/')
+            except (requests.RequestException, ValueError):
+                continue
+        return candidates[-1]
 
     def getfod(self, id):
-        url = f"{self.host}{id}"
-        data = pq(requests.get(url, headers=self.headers, proxies=self.proxies).content)
+        url = urljoin(self.host + '/', id)
+        data = pq(requests.get(url, headers=self.headers, proxies=self.proxies, timeout=12).content)
         vdata=data('.post-content[itemprop="articleBody"]')
         r=['.txt-apps','.line','blockquote','.tags','.content-tabs']
         for i in r:vdata.remove(i)
@@ -360,37 +272,6 @@ class Spider(Spider):
                 'vod_remarks':x.text()
                 })
         return videos
-
-    def host_late(self, url_list):
-        if isinstance(url_list, str):
-            urls = [u.strip() for u in url_list.split(',')]
-        else:
-            urls = url_list
-
-        if len(urls) <= 1:
-            return urls[0] if urls else ''
-
-        results = {}
-        threads = []
-
-        def test_host(url):
-            try:
-                start_time = time.time()
-                response = requests.head(url,headers=self.headers,proxies=self.proxies,timeout=1.0, allow_redirects=False)
-                delay = (time.time() - start_time) * 1000
-                results[url] = delay
-            except Exception as e:
-                results[url] = float('inf')
-
-        for url in urls:
-            t = threading.Thread(target=test_host, args=(url,))
-            threads.append(t)
-            t.start()
-
-        for t in threads:
-            t.join()
-
-        return min(results.items(), key=lambda x: x[1])[0]
 
     def getlist(self,data,tid=''):
         videos = []

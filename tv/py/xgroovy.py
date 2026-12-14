@@ -175,7 +175,9 @@ class Spider(Spider):
         return {"list": [vod]}
 
     # 5. 搜索功能
-    def searchContent(self, key, quick):
+    def searchContent(self, key, quick, pg="1"):
+        if int(pg or 1) > 1:
+            return {"list": []}
         url = f"https://cn.xgroovy.com/search/{quote(key)}/"
         rsp = self.fetch(url, headers=self.getHeaders())
         return {'list': self._parse_list(rsp.text)}

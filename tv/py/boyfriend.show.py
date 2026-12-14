@@ -94,7 +94,7 @@ class Spider(Spider):
         rsp = self.fetch(url).json()
         videos = [
             {
-                "vod_id": str(vod['username']).strip(),
+                "vod_id": "id:" + str(vod['id']),
                 "vod_name": f"{self.country_code_to_flag(str(vod['country']).strip())}{str(vod['username']).strip()}",
                 # 使用與站點一致的org域名
                 "vod_pic": f"https://img.doppiocdn.org/thumbs/{vod['snapshotTimestamp']}/{vod['id']}",
@@ -112,10 +112,19 @@ class Spider(Spider):
         }
 
     def detailContent(self, array):
-        username = array[0]
-        rsp = self.fetch(f"{self.host}/api/front/v2/models/username/{username}/cam").json()
-        info = rsp['cam']
-        user = rsp['user']['user']
+        key = array[0]
+        model = key[3:] if key.startswith("id:") and key[3:].isdigit() else "username/" + quote(key, safe="")
+        try:
+            response = self.fetch(f"{self.host}/api/front/v2/models/{model}/cam")
+            response.raise_for_status()
+            rsp = response.json()
+            info = rsp["cam"]
+            user = rsp["user"]["user"]
+            if not info or not user:
+                return {"list": []}
+        except (requests.RequestException, ValueError, KeyError, TypeError):
+            return {"list": []}
+        username = user.get("username") or key
         id = str(user['id'])
         country = str(user['country']).strip()
         isLive = "" if user['isLive'] else " 已下播"
@@ -129,9 +138,9 @@ class Spider(Spider):
             BJtime = (datetime.strptime(startAt, "%Y-%m-%dT%H:%M:%SZ") + timedelta(hours=8)).strftime("%m月%d日 %H:%M")
             remark = f"🎫 始於 {BJtime}"
         vod = {
-            "vod_id": id,
-            "vod_name": str(info['topic']).strip(),
-            "vod_pic": str(user['avatarUrl']),
+            "vod_id": "id:" + id,
+            "vod_name": str(info.get('topic') or username).strip(),
+            "vod_pic": str(user.get('avatarUrl') or ''),
             "vod_director": f"{flag}{username}{isLive}",
             "vod_remarks": remark,
             'vod_play_from': '書生玩剣ⁱ·*₁＇',
@@ -155,7 +164,7 @@ class Spider(Spider):
         rsp = self.fetch(url).json()
         result['list'] = [
             {
-                "vod_id": str(user['username']).strip(),
+                "vod_id": "id:" + str(user['id']),
                 "vod_name": f"{self.country_code_to_flag(str(user['country']).strip())}{user['username']}",
                 "vod_pic": f"https://img.doppiocdn.org/thumbs/{user['snapshotTimestamp']}/{user['id']}",
                 "vod_remarks": "" if user['status'] == "public" else "🎫"
@@ -205,7 +214,7 @@ class Spider(Spider):
         data = data.text
         if "#EXT-X-MOUFLON:FILE" in data:
             data = self.process_m3u8_content_v2(data)
-        return [200, "application/vnd.apple.mpegur", data]
+        return [200, "application/vnd.apple.mpegurl", data]
 
     def process_m3u8_content_v2(self, m3u8_content):
         lines = m3u8_content.strip().split('\n')

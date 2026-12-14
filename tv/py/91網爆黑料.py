@@ -32,12 +32,12 @@ class Spider(Spider):
     def homeVideoContent(self):
         videos = []
         try:
-            res = requests.get(xurl + '/show/30/', headers=headerx)
+            res = requests.get(xurl + '/show/30/', headers=headerx, timeout=12)
             res.encoding = "utf-8"
             res = res.text
             doc = BeautifulSoup(res, "html.parser")
             vodss = doc.find('ul', class_='row row-space8 row-m-space8')
-            vods = vodss.find_all('li')
+            vods = vodss.find_all('li') if vodss else []
             for vod in vods:
                 name = vod.select_one('section a')['title']
                 id = vod.select_one('section a')['href']
@@ -56,7 +56,7 @@ class Spider(Spider):
         return result
 
     def homeContent(self, filter):
-        res = requests.get(xurl + '/zzzz', headers=headerx)
+        res = requests.get(xurl + '/zzzz', headers=headerx, timeout=12)
         res.encoding = "utf-8"
         res = res.text
         doc = BeautifulSoup(res, "html.parser")
@@ -142,19 +142,19 @@ class Spider(Spider):
     def categoryContent(self, cid, pg, filter, ext):
         result = {}
         videos = []
-        if pg == "" or pg == 1:
+        if str(pg or 1) == '1':
             url = xurl + cid
         else:
             url = xurl + cid + '-' + str(pg)
 
         
-        res = requests.get(url=url, headers=headerx)
+        res = requests.get(url=url, headers=headerx, timeout=12)
         res.encoding = "utf-8"
         res = res.text
 
         doc = BeautifulSoup(res, "html.parser")
         vodss = doc.find('ul', class_='row row-space8 row-m-space8')
-        vods = vodss.find_all('li')
+        vods = vodss.find_all('li') if vodss else []
         for vod in vods:
             name = vod.select_one('section a')['title']
             id = vod.select_one('section a')['href']
@@ -179,7 +179,7 @@ class Spider(Spider):
         did = ids[0].replace("voddetail", "v")
         videos = []
         result = {}
-        res = requests.get(url=xurl + did, headers=headerx)
+        res = requests.get(url=xurl + did, headers=headerx, timeout=12)
         res.encoding = "utf-8"
         res = res.text
         source_match = re.search(r'"","url":"(.*?)"', res)
@@ -197,7 +197,7 @@ class Spider(Spider):
                 "vod_director": "",
                 "vod_content": "",
                 "vod_play_from": '直鏈播放',
-                "vod_play_url": purl
+                "vod_play_url": "播放$" + purl
             })
 
         result['list'] = videos
@@ -212,8 +212,8 @@ class Spider(Spider):
         result["header"] = headerx
         return result
 
-    def searchContent(self, key, quick):
-        return self.searchContentPage(key, quick, '1')
+    def searchContent(self, key, quick, pg='1'):
+        return self.searchContentPage(key, quick, str(pg or 1))
 
     def searchContentPage(self, key, quick, page):
         result = {}
@@ -224,13 +224,13 @@ class Spider(Spider):
             'Accept-Language': 'zh-CN,zh;q=0.9,en;q=0.8,en-GB;q=0.7,en-US;q=0.6'
         }
         
-        res = requests.get(xurl + '/s/page/' + str(page) + '/wd/' + key, headers=header2)
+        res = requests.get(xurl + '/s/page/' + str(page) + '/wd/' + key, headers=header2, timeout=12)
         res.encoding = "utf-8"
         res = res.text
         videos = []
         doc = BeautifulSoup(res, "html.parser")
         vodss = doc.find('ul', class_='row row-space8 row-m-space8')
-        vods = vodss.find_all('li')
+        vods = vodss.find_all('li') if vodss else []
         for vod in vods:
             name = vod.select_one('section a')['title']
             id = vod.select_one('section a')['href']

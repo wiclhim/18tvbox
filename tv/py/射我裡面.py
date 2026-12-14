@@ -318,18 +318,18 @@ class Spider(BaseSpider):
         urls = []
         if not html_str:
             return urls
-        player_match = re.search(r'var\s+player_aaaa\s*=\s*({.*?});', html_str, re.S)
+        player_match = re.search(r'\bplayer_aaaa\s*=\s*(?=\{)', html_str, re.S)
         if player_match:
             try:
-                data = json.loads(player_match.group(1))
+                data = json.JSONDecoder().raw_decode(html_str, player_match.end())[0]
                 raw = data.get('url', '')
                 if raw:
-                    decoded = unquote(raw).replace('\\/', '/')
+                    decoded = (raw if raw.startswith('http') else unquote(raw)).replace('\\/', '/')
                     if decoded.startswith('http'):
                         urls.append(decoded)
             except:
                 pass
-        direct = re.findall(r'(https?://[^\s"\'<>]+\.m3u8[^\s"\' injection]*)', html_str)
+        direct = re.findall(r'(https?://[^\s"\'<>]+\.m3u8[^\s"\'<>]*)', html_str)
         urls.extend(direct)
         iframe_src = re.findall(r'<iframe[^>]+src="([^"]*)"', html_str)
         for src in iframe_src:

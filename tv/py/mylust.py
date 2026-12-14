@@ -134,7 +134,7 @@ class Spider(BaseSpider):
             "vod_content": title,
             "vod_remarks": "",
             "vod_play_from": "mylust",
-            "vod_play_url": "$$$".join(play_parts),
+            "vod_play_url": "#".join(play_parts),
         }], "parse": 0, "jx": 0}
 
     def playerContent(self, flag, id, vipFlags):

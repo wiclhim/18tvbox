@@ -386,11 +386,11 @@ class Spider(Spider):
         return {"list": [vod]}
 
     # 搜索頁數據解析
-    def searchContent(self, key, quick):
+    def searchContent(self, key, quick, pg="1"):
         result = {"list": []}
         try:
             # 根據 JSON 對應 AJAX 搜索接口: https://ririlu.cc/index.php/ajax/suggest?mid=1&wd={wd}
-            url = f"{self.site_url}/index.php/ajax/suggest?mid=1&wd={urllib.parse.quote(key)}"
+            url = f"{self.site_url}/index.php/ajax/suggest?mid=1&wd={urllib.parse.quote(key)}&page={int(pg or 1)}"
             res = requests.get(url, headers=self.headers, timeout=10)
             data = res.json()
 
@@ -429,6 +429,18 @@ class Spider(Spider):
             res = requests.get(id, headers=self.headers, timeout=10)
             res.encoding = "utf-8"
             html_text = res.text
+
+            # 播放器的 JSON 可包含跳脫斜線、巢狀物件及短效查詢參數。
+            match = re.search(r'\bplayer_aa\w*\s*=\s*(?=\{)', html_text)
+            if match:
+                try:
+                    config, _ = json.JSONDecoder().raw_decode(html_text, match.end())
+                    source = config.get("url") or ""
+                    if re.match(r"^https?://", source) and re.search(r"\.(m3u8|mp4)(?:[?#]|$)", source, re.I):
+                        result["url"] = source
+                        return result
+                except ValueError:
+                    pass
 
             # 抓取播放頁面源碼中的直鏈鏈接 (嗅探規則: .m3u8#.mp4，過濾詞: baidu.com)
             m3u8_matches = re.findall(

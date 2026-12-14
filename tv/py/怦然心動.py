@@ -7,7 +7,7 @@
 import re
 import json
 import base64
-from urllib.parse import urljoin, quote
+from urllib.parse import urljoin, quote, urlsplit, parse_qs
 
 from base.spider import Spider as BaseSpider
 
@@ -56,7 +56,7 @@ class Spider(BaseSpider):
     def _fetch(self, url):
         """請求頁面，返回 HTML 文本"""
         try:
-            rsp = self.fetch(url, headers=self.headers, timeout=15000)
+            rsp = self.fetch(url, headers=self.headers, timeout=15)
             if rsp and hasattr(rsp, 'text'):
                 return rsp.text
             return None
@@ -206,14 +206,6 @@ class Spider(BaseSpider):
                 }]
             }
 
-        # 如果是 ao jie xi 包裝，提取真實 m3u8
-        if "aojiexi.com" in play_page:
-            match = re.search(r'url=([^&]+)', play_page)
-            if match:
-                real_url = match.group(1)
-                real_url = re.sub(r'%([0-9A-Fa-f]{2})', lambda m: chr(int(m.group(1), 16)), real_url)
-                play_page = real_url
-
         # 構造播放數據：單線路單集
         # 格式參考 tmcrownxlift 成功案例
         return {
@@ -248,15 +240,16 @@ class Spider(BaseSpider):
         if not vid:
             return {"parse": 0, "url": ""}
 
-        if vid.endswith((".m3u8", ".mp4")):
-            return {"parse": 0, "url": vid, "header": self.headers}
+        # 先解析包裝頁的 url 欄位，避免將整頁誤認為串流。
+        parts = urlsplit(vid)
+        host = parts.hostname or ""
+        if host == "jxmaxa.com" or host.endswith(".jxmaxa.com") or host == "aojiexi.com" or host.endswith(".aojiexi.com"):
+            target = parse_qs(parts.query).get("url", [""])[0]
+            if target.startswith(("http://", "https://")) and self.isVideoFormat(target):
+                return {"parse": 0, "url": target, "header": self.headers}
 
-        if "aojiexi.com" in vid:
-            match = re.search(r'url=([^&]+)', vid)
-            if match:
-                real_url = match.group(1)
-                real_url = re.sub(r'%([0-9A-Fa-f]{2})', lambda m: chr(int(m.group(1), 16)), real_url)
-                return {"parse": 0, "url": real_url, "header": self.headers}
+        if self.isVideoFormat(vid):
+            return {"parse": 0, "url": vid, "header": self.headers}
 
         if vid.startswith("http"):
             html = self._fetch(vid)
@@ -270,7 +263,7 @@ class Spider(BaseSpider):
     def isVideoFormat(self, url):
         if not url:
             return False
-        return url.endswith((".m3u8", ".mp4", ".m3u8?"))
+        return urlsplit(url).path.lower().endswith((".m3u8", ".mp4"))
 
     def destroy(self):
         pass

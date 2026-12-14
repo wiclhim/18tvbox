@@ -239,7 +239,7 @@ class Spider(Spider):
 
           remark = self._parse_status_remark(is_live, status, viewers)
           videos.append({
-              'vod_id': str(u['username']),
+              'vod_id': 'id:' + str(u['id']),
               'vod_name': (
                   f"{self.country_code_to_flag(str(u.get('country', '')))}{u['username']}"
               ),
@@ -277,7 +277,7 @@ class Spider(Spider):
         remark = self._parse_status_remark(is_live, status, viewers)
 
         videos.append({
-            'vod_id': str(v['username']),
+            'vod_id': 'id:' + str(v['id']),
             'vod_name': (
                 f"{self.country_code_to_flag(str(v.get('country', '')))}{v['username']}"
             ),
@@ -308,10 +308,10 @@ class Spider(Spider):
       }
 
   def detailContent(self, array):
-    username = array[0]
-
+    key = array[0]
+    model = key[3:] if key.startswith("id:") and key[3:].isdigit() else "username/" + quote(key, safe="")
     try:
-      path = f'/api/front/v2/models/username/{username}/cam'
+      path = f'/api/front/v2/models/{model}/cam'
       # 使用輪詢切域名獲取詳情數據
       rsp = self._request_with_failover(path)
 
@@ -319,6 +319,9 @@ class Spider(Spider):
       user = rsp.get('user', {}).get('user', {})
       uid, isLive = str(user.get('id', '')), user.get('isLive', False)
 
+      if not uid:
+        return {'list': []}
+      username = user.get("username") or key
       oldName = self.stripchat_play.rsplit(' ', 1)[-1]
       if username != oldName:
         timestp = int(time.time())
@@ -344,7 +347,7 @@ class Spider(Spider):
 
       return {
           'list': [{
-              'vod_id': username,
+              'vod_id': key,
               'vod_name': str(info.get('topic', ''))[:80],
               'vod_pic': str(user.get('avatarUrl', '')),
               'vod_director': director,
@@ -468,7 +471,7 @@ class Spider(Spider):
         if '#EXT-X-MOUFLON:URI:' in rsp.text
         else rsp.text
     )
-    return [200, 'application/vnd.apple.mpegur', data]
+    return [200, 'application/vnd.apple.mpegurl', data]
 
   URL_PATTERN = re.compile(
       r'https://media-hls\.doppiocdn\.\w+/b-hls-\d+/media\.mp4'

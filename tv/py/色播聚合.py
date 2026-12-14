@@ -18,7 +18,7 @@ class Spider(Spider):
 		data = home.get("pingtai")[1:]
 		videos = [
 			{
-				"vod_id": "/" + item['address'],
+				"vod_id": "/" + item['address'].lstrip("/"),
 				"vod_name": item['title'],
 				"vod_pic": item['xinimg'].replace("http://cdn.gcufbd.top/img/",
 												  "https://slink.ltd/https://raw.githubusercontent.com/fish2018/lib/refs/heads/main/imgs/"),
@@ -36,7 +36,7 @@ class Spider(Spider):
 		return result
 
 	def detailContent(self,array):
-		id = array[0]
+		id = array[0].lstrip('/')
 		data = self.fetch(f'{self.base_url}/{id}').json()
 		zhubo = data['zhubo']
 		playUrls = '#'.join([f"{vod['title']}${vod['address']}" for vod in zhubo])
@@ -64,8 +64,8 @@ class Spider(Spider):
 		pass
 	def manualVideoCheck(self):
 		pass
-	def searchContent(self,key,quick):
-		pass
+	def searchContent(self, key, quick, pg="1"):
+		return {"list": []}
 	def destroy(self):
 		pass
 	def localProxy(self, param):

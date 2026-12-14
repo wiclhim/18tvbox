@@ -514,15 +514,12 @@ class Spider(BaseSpider):
         html = res.text
         m3u8_url = None
 
-        match = re.search(r'var\s+player_aaaa\s*=\s*(\{.*?\});', html, re.DOTALL)
+        match = re.search(r'\bplayer_aaaa\s*=\s*(?=\{)', html)
         if match:
             try:
-                json_str = match.group(1).strip()
-                if json_str.endswith(','):
-                    json_str = json_str[:-1]
-                config = json.loads(json_str)
-                m3u8_url = config.get('url', '')
-            except:
+                config, _ = json.JSONDecoder().raw_decode(html, match.end())
+                m3u8_url = config.get('url') or None
+            except ValueError:
                 pass
 
         if not m3u8_url:
@@ -535,7 +532,8 @@ class Spider(BaseSpider):
             return {"parse": 1, "url": play_url}
 
         # ---------- 處理 m3u8 地址 ----------
-        m3u8_url = unquote(m3u8_url)
+        if not m3u8_url.startswith(("http://", "https://")):
+            m3u8_url = unquote(m3u8_url)
         if m3u8_url.startswith('//'):
             m3u8_url = 'https:' + m3u8_url
         elif not m3u8_url.startswith('http'):

@@ -131,8 +131,8 @@ class Spider(Spider):
     def searchContentPage(self, key, quick, page):
         pass
 
-    def searchContent(self, key, quick):
-        return self.searchContentPage(key, quick, '1')
+    def searchContent(self, key, quick, pg='1'):
+        return self.searchContentPage(key, quick, str(pg or 1))
 
     def localProxy(self, params):
         if params['type'] == "m3u8":

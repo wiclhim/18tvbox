@@ -23,25 +23,25 @@ class Spider(Spider):
         }
         self.timeout = 10
         self.classes = [
-            {"type_name": "亞洲情色", "type_id": "亞洲情色"},
+            {"type_name": "亞洲情色", "type_id": "亚洲情色"},
             {"type_name": "中文字幕", "type_id": "中文字幕"},
-            {"type_name": "國產主播", "type_id": "國產主播"},
-            {"type_name": "國產自拍", "type_id": "國產自拍"},
-            {"type_name": "無碼專區", "type_id": "無碼專區"},
-            {"type_name": "歐美性愛", "type_id": "歐美性愛"},
+            {"type_name": "國產主播", "type_id": "国产主播"},
+            {"type_name": "國產自拍", "type_id": "国产自拍"},
+            {"type_name": "無碼專區", "type_id": "无码专区"},
+            {"type_name": "歐美性愛", "type_id": "欧美性爱"},
             {"type_name": "熟女人妻", "type_id": "熟女人妻"},
-            {"type_name": "強姦亂倫", "type_id": "強姦亂倫"},
+            {"type_name": "強姦亂倫", "type_id": "强奸乱伦"},
             {"type_name": "巨乳美乳", "type_id": "巨乳美乳"},
-            {"type_name": "制服誘惑", "type_id": "制服誘惑"},
+            {"type_name": "制服誘惑", "type_id": "制服诱惑"},
             {"type_name": "女同性戀", "type_id": "女同性戀"},
-            {"type_name": "卡通動畫", "type_id": "卡通動畫"},
-            {"type_name": "絲襪長腿", "type_id": "絲襪長腿"},
-            {"type_name": "少女蘿莉", "type_id": "少女蘿莉"},
+            {"type_name": "卡通動畫", "type_id": "卡通动画"},
+            {"type_name": "絲襪長腿", "type_id": "丝袜长腿"},
+            {"type_name": "少女蘿莉", "type_id": "少女萝莉"},
             {"type_name": "重口色情", "type_id": "重口色情"},
         ]
 
     def isVideoFormat(self, url):
-        return False
+        return bool(re.search(r"\.(m3u8|mp4)(?:[?#]|$)", url or "", re.I))
 
     def manualVideoCheck(self):
         return True
@@ -100,7 +100,7 @@ class Spider(Spider):
                 "vod_remarks": ""
             })
 
-        pagecount = page + 1 if '下一頁' in html else page
+        pagecount = page + 1 if '下一頁' in html or '下一页' in html else page
         result = {
             "page": page,
             "pagecount": pagecount,
@@ -207,12 +207,12 @@ class Spider(Spider):
             html = res.text
 
             # 方案 1：匹配蘋果 CMS 標準的 player_aac / player_aaaa 播放配置對象
-            m = re.search(r'var\s+player_aa\w*\s*=\s*(\{.*?\});', html, re.S)
+            m = re.search(r'\bplayer_aa\w*\s*=\s*(?=\{)', html, re.S)
             if m:
-                player_info = json.loads(m.group(1))
+                player_info, _ = json.JSONDecoder().raw_decode(html, m.end())
                 raw_url = player_info.get("url", "")
                 if raw_url:
-                    play_url = unquote(raw_url)
+                    play_url = raw_url if raw_url.startswith('http') else unquote(raw_url)
 
             # 方案 2：如果提取到的不是 .m3u8/HTTP 格式，或是動態 URL，正則全頁匹配直連地址
             if not play_url.startswith("http") or ".m3u8" not in play_url:
@@ -224,17 +224,17 @@ class Spider(Spider):
             play_url = play_url.replace("\\/", "/")
 
             return {
-                "parse": 0,  # 設爲 0 直接交由內置播放器播放 m3u8
+                "parse": 0 if self.isVideoFormat(play_url) else 1,
                 "playUrl": "",
                 "url": play_url,
-                "header": json.dumps(self.headers)
+                "header": dict(self.headers)
             }
         except Exception:
             return {
-                "parse": 0,
+                "parse": 1,
                 "playUrl": "",
                 "url": id,
-                "header": json.dumps(self.headers)
+                "header": dict(self.headers)
             }
 
     def localProxy(self, params):

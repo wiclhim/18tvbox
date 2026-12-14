@@ -1,7 +1,6 @@
 # -*- coding: utf-8 -*-
 import sys
 import re
-import json
 import urllib.parse
 from bs4 import BeautifulSoup
 
@@ -15,14 +14,14 @@ except ImportError:
         def homeVideoContent(self): return {}
         def categoryContent(self, tid, pg, filter, extend): return {}
         def detailContent(self, ids): return {}
-        def searchContent(self, key, quick): return {}
+        def searchContent(self, key, quick, pg="1"): return {}
         def playerContent(self, flag, id, vipFlags): return {}
         def isVideoFormat(self, url): return False
         def manualVideoCheck(self): return False, ""
         def localProxy(self, param): return []
 
 class Spider(Spider):
-    HOST = "https://xchina001.online"
+    HOST = "https://tw.xchina01.com"
     
     # 移動端網絡請求頭
     UA = "Mozilla/5.0 (Linux; Android 15; 2407FRK8EC Build/AP3A.240617.008; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/128.0.6613.127 Mobile Safari/537.36"
@@ -48,7 +47,7 @@ class Spider(Spider):
         return ".m3u8" in url or ".mp4" in url
 
     def manualVideoCheck(self):
-        return False, ""
+        return False
 
     def _fix_pic_url(self, pic):
         """修復圖片絕對路徑並加上 TVBox 圖片引擎請求頭（破解 CDN 防盜鏈）"""
@@ -69,14 +68,12 @@ class Spider(Spider):
         return pic_with_header
 
     def action_fetch(self, url, headers=None):
-        """標準 HTTP GET 封裝，忽略 SSL 校驗"""
+        """以同一組行動版標頭取得頁面。"""
         if headers is None:
             headers = self.HEADERS
         try:
             import requests
-            import urllib3
-            urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
-            res = requests.get(url, headers=headers, timeout=15, verify=False)
+            res = requests.get(url, headers=headers, timeout=15)
             res.encoding = 'utf-8'
             return res.text
         except Exception:
@@ -127,7 +124,7 @@ class Spider(Spider):
         return result
 
     def homeVideoContent(self):
-        html = self.action_fetch(self.HOST)
+        html = self.action_fetch(self.HOST + "/videos")
         return self._parse_video_list(html)
 
     def categoryContent(self, tid, pg, filter, extend):
@@ -140,8 +137,24 @@ class Spider(Spider):
             if "by" in extend and extend["by"]:
                 by = extend["by"]
 
+        # 舊版分類網址已統一轉到首頁，使用目前的分類與系列路徑。
+        paths = {
+            "series-63824a975d8ae": "video-category/cn",
+            "series-6206216719462": "video-category/jav",
+            "series-6030196781d85": "video-series/62",
+            "series-617d3e7acdcc8": "video-series/27",
+            "series-60192e83c9e05": "video-category/other",
+            "series-61c4d9b653b6d": "video-category/movie",
+        }
+        if cate_id in paths or re.fullmatch(r"(?:subcat_)?video-series/\d+", cate_id):
+            path = paths.get(cate_id, cate_id.split("subcat_", 1)[-1])
+            sort = {"sort-read/": "?sort=read", "sort-comment/": "?sort=comment",
+                    "sort-length/": "?sort=length"}.get(by, "")
+            url = f"{self.HOST}/{path}/{int(pg or 1)}{sort}"
+            return self._parse_video_list(self.action_fetch(url), pg)
+
         if tid == "categories" or cate_id == "categories":
-            url = f"{self.HOST}/categories.html"
+            url = f"{self.HOST}/videos"
             html = self.action_fetch(url)
             return self._parse_category_folder_list(html)
 
@@ -161,13 +174,17 @@ class Spider(Spider):
             return {"page": 1, "pagecount": 1, "limit": 100, "total": 0, "list": folders}
 
         soup = BeautifulSoup(html, 'html.parser')
-        items = soup.select(".category-container a")
+        items = soup.select(".category-container a, a[href^='/video-series/']")
+        seen = set()
 
         for item in items:
             try:
                 title = item.text.strip()
                 href = item.get("href", "")
                 
+                if not title or href in seen:
+                    continue
+                seen.add(href)
                 cate_match = re.search(r"/videos/(.*?)\.html", href)
                 if cate_match:
                     sub_cate_id = cate_match.group(1)
@@ -203,7 +220,20 @@ class Spider(Spider):
             return {"page": int(pg), "pagecount": 0, "limit": 20, "total": 0, "list": videos}
 
         soup = BeautifulSoup(html, 'html.parser')
-        items = soup.select(".item.video, .video-list .video")
+        for card in soup.select("a[href^='/video/']"):
+            img = card.find("img")
+            if not img:
+                continue
+            title = img.get("alt") or card.get_text(" ", strip=True)
+            pic = img.get("src") or img.get("data-src") or ""
+            videos.append({
+                "vod_id": card["href"],
+                "vod_name": title,
+                "vod_pic": self._fix_pic_url(pic),
+                "vod_remarks": " ".join(x.get_text(strip=True) for x in card.select(".cover-pill")),
+            })
+
+        items = soup.select(".item.video, .video-list .video") if not videos else []
 
         for item in items:
             try:
@@ -273,7 +303,7 @@ class Spider(Spider):
         return {
             "page": int(pg),
             "pagecount": int(pg) + 1 if len(videos) > 0 else int(pg),
-            "limit": 20,
+            "limit": len(videos) or 20,
             "total": 999,
             "list": videos
         }
@@ -297,6 +327,9 @@ class Spider(Spider):
         poster_match = re.search(r"poster:\s*['\"](.*?)['\"]", html)
         if poster_match:
             raw_pic = poster_match.group(1)
+        if not raw_pic:
+            meta = soup.select_one('meta[property="og:image"]')
+            raw_pic = meta.get("content", "") if meta else ""
         pic = self._fix_pic_url(raw_pic)
 
         # 視頻播放流鏈接提取 (支持 JS 變量提取與正則匹配)
@@ -307,6 +340,11 @@ class Spider(Spider):
             src_match = re.search(r"src:\s*['\"](.*?)['\"]", js_content)
             if src_match:
                 play_url = src_match.group(1)
+
+        if not play_url:
+            player = soup.select_one('#video-player[data-src], [data-src*=".m3u8"]')
+            if player:
+                play_url = urllib.parse.urljoin(url, player["data-src"])
 
         if not play_url:
             m3u8_match = re.search(r"https?://[^\s'\"]+\.m3u8", html)
@@ -333,11 +371,14 @@ class Spider(Spider):
 
         return {"list": [vod_detail]}
 
-    def searchContent(self, key, quick):
-        encoded_key = urllib.parse.quote(key)
-        url = f"{self.HOST}/videos/keyword-{encoded_key}/1.html"
+    def searchContent(self, key, quick, pg="1"):
+        if int(pg or 1) > 1 or not key:
+            return {"list": []}
+        url = self.HOST + "/search?" + urllib.parse.urlencode({"q": key})
         html = self.action_fetch(url)
-        return self._parse_video_list(html, 1)
+        result = self._parse_video_list(html, 1)
+        result["pagecount"] = 1
+        return result
 
     def playerContent(self, flag, id, vipFlags):
         # 如果是直連 .m3u8/.mp4 文件則關閉內核二次解析

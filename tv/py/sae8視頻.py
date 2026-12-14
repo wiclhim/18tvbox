@@ -263,6 +263,27 @@ class Spider(Spider):
 
     # 5. 播放配置輸出：確保標準頭隨 header 字典完美下發
     def playerContent(self, flag, id, vipFlags):
+        # 站方在點播時才回傳限時路徑，使用頁面預設畫質。
+        if re.fullmatch(r'/(?:[^/]+/)?movie/[\w-]+/?', urllib.parse.urlsplit(id).path):
+            try:
+                page = self._fetch(id)
+                video = re.search(r'/api/getmovie\?type=[^&\s]+&id=([\w-]+)', page.text)
+                quality = re.search(r'var\s+hd\s*=\s*["\x27](\d+)["\x27]', page.text)
+                if video and quality:
+                    api = urllib.parse.urljoin(page.url, '/api/getmovie')
+                    response = self.session.get(
+                        api, params={'type': quality[1], 'id': video[1]},
+                        headers={**self.headers, 'Referer': page.url, 'X-Requested-With': 'XMLHttpRequest'},
+                        timeout=12)
+                    response.raise_for_status()
+                    src = response.json().get('m3u8')
+                    if isinstance(src, str) and src:
+                        target = urllib.parse.urljoin(page.url, src)
+                        if target.startswith(('https://', 'http://')):
+                            return {'parse': 0, 'url': target, 'header': {**self.headers, 'Referer': page.url}}
+            except (requests.RequestException, ValueError, AttributeError):
+                pass
+
         is_direct = any(ext in id for ext in ['.m3u8', '.mp4', '.ts', '.flv'])
         
         headers = {

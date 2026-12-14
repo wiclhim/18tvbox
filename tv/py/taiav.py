@@ -117,7 +117,7 @@ class Spider():
                     "vod_name": name,
                     "vod_pic": pic,
                     "vod_play_from": "$$$".join(from_list),
-                    "vod_play_url": "$$$".join(["#".join(url_list)])
+                    "vod_play_url": "$$$".join(url_list)
                 })
             except: continue
         return result
@@ -143,9 +143,9 @@ class Spider():
             m3u8 = re.search(r'(https?://[^\s"\']+\.m3u8[^\s"\']*)', html)
             if m3u8:
                 return {"parse": 0, "url": m3u8.group(1).replace('\\/', '/'), "header": dict(self.headers)}
-            match = re.search(r'player_aaaa\s*=\s*(\{.*?\})', html)
+            match = re.search(r'\bplayer_aaaa\s*=\s*(?=\{)', html)
             if match:
-                v_url = json.loads(match.group(1)).get('url', '')
+                v_url = json.JSONDecoder().raw_decode(html, match.end())[0].get('url', '')
                 if not any(x in v_url for x in ['.m3u8', '.mp4', 'http']) and len(v_url) > 20:
                     v_url = base64.b64decode(v_url).decode('utf-8')
                 return {"parse": 0 if '.m3u8' in v_url.lower() or '.mp4' in v_url.lower() else 1, "url": v_url, "header": dict(self.headers)}

@@ -48,15 +48,17 @@ class Spider(Spider):
         url = f"{self.host}/api/front/models?improveTs=false&removeShows=false&limit={limit}&offset={offset}&primaryTag={tid}&sortBy=stripRanking&rcmGrp=A&rbCnGr=true&prxCnGr=false&nic=false"
         if isinstance(extend, dict) and 'tag' in extend: url += f'&filterGroupTags=[["{extend["tag"]}"]]'
         rsp = self.session_get(url).json()
-        videos = [{"vod_id": str(v['username']), "vod_name": f"{self.country_code_to_flag(str(v['country']))}{v['username']}", "vod_pic": f"https://img.{self.Doppiocdn}/snapshot/{v['id']}/{v['snapshotTimestamp']}", "vod_remarks": "" if v.get('status') == "public" else "🎫"} for v in rsp.get('models', [])]
+        videos = [{"vod_id": "id:" + str(v['id']), "vod_name": f"{self.country_code_to_flag(str(v['country']))}{v['username']}", "vod_pic": f"https://img.{self.Doppiocdn}/snapshot/{v['id']}/{v['snapshotTimestamp']}", "vod_remarks": "" if v.get('status') == "public" else "🎫"} for v in rsp.get('models', [])]
         total = int(rsp.get('filteredCount', 0))
         return {"list": videos, "page": pg, "pagecount": (total + limit - 1) // limit, "limit": limit, "total": total}
 
     def detailContent(self, array):
-        username = array[0]
+        key = array[0]
+        model = key[3:] if key.startswith("id:") and key[3:].isdigit() else "username/" + quote(key, safe="")
         try:
-            rsp = self.session_get(f"{self.host}/api/front/v2/models/username/{username}/cam").json()
+            rsp = self.session_get(f"{self.host}/api/front/v2/models/{model}/cam").json()
             info, user = rsp['cam'], rsp['user']['user']
+            username = user.get("username") or key
             uid, isLive = str(user['id']), user['isLive']
             oldName = self.stripchat_play.rsplit(' ', 1)[-1]
             if username != oldName:
@@ -69,9 +71,9 @@ class Spider(Spider):
                 startAt = show.get('createdAt') or show.get('startAt')
                 if startAt: remark = f"🎫 始於 {(datetime.strptime(startAt, '%Y-%m-%dT%H:%M:%SZ') + timedelta(hours=8)).strftime('%m月%d日 %H:%M')}"
             director = f"{flag}{username}"
-            return {'list': [{"vod_id": username, "vod_name": str(info.get('topic') or username)[:80], "vod_pic": str(user.get('avatarUrl') or ''), "vod_director": director, "vod_remarks": remark, 'vod_play_from': 'StripChat$$$LemonCams', 'vod_play_url': f"{uid}${uid}$$${uid}$lemon_{uid}"}]}
+            return {'list': [{"vod_id": key, "vod_name": str(info.get('topic') or username)[:80], "vod_pic": str(user.get('avatarUrl') or ''), "vod_director": director, "vod_remarks": remark, 'vod_play_from': 'StripChat$$$LemonCams', 'vod_play_url': f"{uid}${uid}$$${uid}$lemon_{uid}"}]}
         except Exception as e:
-            self.log(f"詳情失敗 {username}: {e}")
+            self.log(f"詳情失敗 {key}: {e}")
             return {'list': []}
 
     def searchContent(self, key, quick, pg="1"):
@@ -80,7 +82,7 @@ class Spider(Spider):
         parts = key.split(maxsplit=1)
         tag, key = (tags.get(parts[0].upper()), parts[1].strip()) if len(parts) > 1 and parts[0].upper() in tags else ('girls', key.strip())
         rsp = self.session_get(f"{self.host}/api/front/v4/models/search/group/username?query={quote(key)}&limit=900&primaryTag={tag}").json()
-        return {'list': [{"vod_id": str(u['username']), "vod_name": f"{self.country_code_to_flag(str(u['country']))}{u['username']}", "vod_pic": f"https://img.{self.Doppiocdn}/snapshot/{u['id']}/{u['snapshotTimestamp']}", "vod_remarks": "" if u['status'] == "public" else "🎫"} for u in rsp.get('models', []) if u.get('isLive')]}
+        return {'list': [{"vod_id": "id:" + str(u['id']), "vod_name": f"{self.country_code_to_flag(str(u['country']))}{u['username']}", "vod_pic": f"https://img.{self.Doppiocdn}/snapshot/{u['id']}/{u['snapshotTimestamp']}", "vod_remarks": "" if u['status'] == "public" else "🎫"} for u in rsp.get('models', []) if u.get('isLive')]}
 
     def playerContent(self, flag, id, vipFlags):
         if str(id).startswith('lemon'):
@@ -147,7 +149,7 @@ class Spider(Spider):
         if rsp.status_code == 403: rsp = self.session_get(re.sub(r'(_\d+p\d*)?\.m3u8', '_160p_blurred.m3u8', url))
         if rsp.status_code != 200: return [404, "text/plain", ""]
         data = self.process_m3u8(rsp.text) if "#EXT-X-MOUFLON:URI:" in rsp.text else rsp.text
-        return [200, "application/vnd.apple.mpegur", data]
+        return [200, "application/vnd.apple.mpegurl", data]
 
     # ===================== 輕量彈幕：HTTP輪詢 + FongMi do=danmaku =====================
     def start_danmu(self, room_id):

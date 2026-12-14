@@ -7,7 +7,7 @@ import sys
 import threading
 import time
 from base64 import b64decode, b64encode
-from urllib.parse import urlparse
+from urllib.parse import urlparse, urljoin, quote
 
 import requests
 from Crypto.Cipher import AES
@@ -264,41 +264,38 @@ class Spider(Spider):
         else:return self.tsProxy(param['url'])
 
     def proxy(self, data, type='m3u8'):
-        if data and len(self.proxies):return f"{self.getProxyUrl()}&url={self.e64(data)}&type={type}"
+        if data and len(self.proxies):return f"{self.getProxyUrl()}&url={quote(self.e64(data), safe='')}&type={type}"
         else:return data
 
     def m3Proxy(self, url):
-        url=self.d64(url)
-        ydata = requests.get(url, headers=self.headers, proxies=self.proxies, allow_redirects=False)
-        data = ydata.content.decode('utf-8')
-        if ydata.headers.get('Location'):
-            url = ydata.headers['Location']
-            data = requests.get(url, headers=self.headers, proxies=self.proxies).content.decode('utf-8')
-        lines = data.strip().split('\n')
-        last_r = url[:url.rfind('/')]
-        parsed_url = urlparse(url)
-        durl = parsed_url.scheme + "://" + parsed_url.netloc
-        iskey=True
-        for index, string in enumerate(lines):
-            if iskey and 'URI' in string:
-                pattern = r'URI="([^"]*)"'
-                match = re.search(pattern, string)
-                if match:
-                    lines[index] = re.sub(pattern, f'URI="{self.proxy(match.group(1), "mkey")}"', string)
-                    iskey=False
-                    continue
-            if '#EXT' not in string:
-                if 'http' not in string:
-                    domain = last_r if string.count('/') < 2 else durl
-                    string = domain + ('' if string.startswith('/') else '/') + string
-                lines[index] = self.proxy(string, string.split('.')[-1].split('?')[0])
-        data = '\n'.join(lines)
-        return [200, "application/vnd.apple.mpegur", data]
+        res = requests.get(self.d64(url), headers=self.headers, proxies=self.proxies, timeout=15)
+        res.raise_for_status()
+        # 依重新導向後的清單位置解析子清單、分段及 URI 屬性。
+        def rewrite(uri, playlist=False):
+            absolute = urljoin(res.url, uri)
+            if not absolute.startswith(('https://', 'http://')):
+                return uri
+            nested = playlist or urlparse(absolute).path.lower().endswith('.m3u8')
+            return self.proxy(absolute, 'm3u8' if nested else 'ts')
+
+        lines = []
+        variant = False
+        for line in res.content.decode('utf-8-sig').splitlines():
+            line = line.strip()
+            if line.startswith('#'):
+                if line.startswith('#EXT-X-STREAM-INF:'):
+                    variant = True
+                playlist = line.startswith(('#EXT-X-MEDIA:', '#EXT-X-I-FRAME-STREAM-INF:'))
+                line = re.sub(r'\bURI="([^"]+)"', lambda m: 'URI="' + rewrite(m[1], playlist) + '"', line)
+            elif line:
+                line = rewrite(line, variant)
+                variant = False
+            lines.append(line)
+        return [200, 'application/vnd.apple.mpegurl', '\n'.join(lines)]
 
     def tsProxy(self, url):
-        url = self.d64(url)
-        data = requests.get(url, headers=self.headers, proxies=self.proxies, stream=True)
-        return [200, data.headers['Content-Type'], data.content]
+        res = requests.get(self.d64(url), headers=self.headers, proxies=self.proxies, timeout=15)
+        return [res.status_code, res.headers.get('Content-Type', 'video/mp2t'), res.content]
 
     def e64(self, text):
         try:

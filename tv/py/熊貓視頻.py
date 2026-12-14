@@ -225,8 +225,8 @@ class Spider(Spider):
         result['limit'] = 90
         result['total'] = 999999
         return result
-    def searchContent(self, key, quick):
-        return self.searchContentPage(key, quick, '1')
+    def searchContent(self, key, quick, pg='1'):
+        return self.searchContentPage(key, quick, str(pg or 1))
 
 
 

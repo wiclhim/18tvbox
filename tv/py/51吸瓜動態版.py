@@ -7,7 +7,7 @@ import sys
 import threading
 import time
 from base64 import b64decode, b64encode
-from urllib.parse import urlparse
+from urllib.parse import urlparse, urljoin, quote
 
 import requests
 from Crypto.Cipher import AES
@@ -30,7 +30,7 @@ class Spider(Spider):
             'Cache-Control': 'no-cache',
         }
         # Use working dynamic URLs directly
-        self.host = self.get_working_host()
+        self.host = self.get_working_host().rstrip('/')
         self.headers.update({'Origin': self.host, 'Referer': f"{self.host}/"})
         self.log(f"使用站點: {self.host}")
         print(f"使用站點: {self.host}")
@@ -115,15 +115,11 @@ class Spider(Spider):
                 id = tid.replace('@folder', '')
                 videos = self.getfod(id)
             else:
-                # Build URL properly
-                if tid.startswith('/'):
-                    if pg and pg != '1':
-                        url = f"{self.host}{tid}page/{pg}/"
-                    else:
-                        url = f"{self.host}{tid}"
-                else:
-                    url = f"{self.host}/{tid}"
-                    
+                base = urljoin(self.host + '/', tid).rstrip('/')
+                url = base + '/'
+                if int(pg or 1) > 1:
+                    url += f"page/{pg}/" if base == self.host else f"{pg}/"
+
                 response = requests.get(url, headers=self.headers, proxies=self.proxies, timeout=15)
                 if response.status_code != 200:
                     return {'list': [], 'page': pg, 'pagecount': 1, 'limit': 90, 'total': 0}
@@ -248,8 +244,6 @@ class Spider(Spider):
             if '.m3u8' in url:
                 url = self.proxy(url)
             p = 0
-        self.log(f"播放請求: parse={p}, url={url}")
-        print(f"播放請求: parse={p}, url={url}")
         return {'parse': p, 'url': url, 'header': self.headers}
 
     def localProxy(self, param):
@@ -260,41 +254,38 @@ class Spider(Spider):
         else:return self.tsProxy(param['url'])
 
     def proxy(self, data, type='m3u8'):
-        if data and len(self.proxies):return f"{self.getProxyUrl()}&url={self.e64(data)}&type={type}"
+        if data and len(self.proxies):return f"{self.getProxyUrl()}&url={quote(self.e64(data), safe='')}&type={type}"
         else:return data
 
     def m3Proxy(self, url):
-        url=self.d64(url)
-        ydata = requests.get(url, headers=self.headers, proxies=self.proxies, allow_redirects=False)
-        data = ydata.content.decode('utf-8')
-        if ydata.headers.get('Location'):
-            url = ydata.headers['Location']
-            data = requests.get(url, headers=self.headers, proxies=self.proxies).content.decode('utf-8')
-        lines = data.strip().split('\n')
-        last_r = url[:url.rfind('/')]
-        parsed_url = urlparse(url)
-        durl = parsed_url.scheme + "://" + parsed_url.netloc
-        iskey=True
-        for index, string in enumerate(lines):
-            if iskey and 'URI' in string:
-                pattern = r'URI="([^"]*)"'
-                match = re.search(pattern, string)
-                if match:
-                    lines[index] = re.sub(pattern, f'URI="{self.proxy(match.group(1), "mkey")}"', string)
-                    iskey=False
-                    continue
-            if '#EXT' not in string:
-                if 'http' not in string:
-                    domain = last_r if string.count('/') < 2 else durl
-                    string = domain + ('' if string.startswith('/') else '/') + string
-                lines[index] = self.proxy(string, string.split('.')[-1].split('?')[0])
-        data = '\n'.join(lines)
-        return [200, "application/vnd.apple.mpegur", data]
+        res = requests.get(self.d64(url), headers=self.headers, proxies=self.proxies, timeout=15)
+        res.raise_for_status()
+        # 依重新導向後的清單位置解析子清單、分段及 URI 屬性。
+        def rewrite(uri, playlist=False):
+            absolute = urljoin(res.url, uri)
+            if not absolute.startswith(('https://', 'http://')):
+                return uri
+            nested = playlist or urlparse(absolute).path.lower().endswith('.m3u8')
+            return self.proxy(absolute, 'm3u8' if nested else 'ts')
+
+        lines = []
+        variant = False
+        for line in res.content.decode('utf-8-sig').splitlines():
+            line = line.strip()
+            if line.startswith('#'):
+                if line.startswith('#EXT-X-STREAM-INF:'):
+                    variant = True
+                playlist = line.startswith(('#EXT-X-MEDIA:', '#EXT-X-I-FRAME-STREAM-INF:'))
+                line = re.sub(r'\bURI="([^"]+)"', lambda m: 'URI="' + rewrite(m[1], playlist) + '"', line)
+            elif line:
+                line = rewrite(line, variant)
+                variant = False
+            lines.append(line)
+        return [200, 'application/vnd.apple.mpegurl', '\n'.join(lines)]
 
     def tsProxy(self, url):
-        url = self.d64(url)
-        data = requests.get(url, headers=self.headers, proxies=self.proxies, stream=True)
-        return [200, data.headers['Content-Type'], data.content]
+        res = requests.get(self.d64(url), headers=self.headers, proxies=self.proxies, timeout=15)
+        return [res.status_code, res.headers.get('Content-Type', 'video/mp2t'), res.content]
 
     def e64(self, text):
         try:
@@ -315,35 +306,29 @@ class Spider(Spider):
             return ""
 
     def get_working_host(self):
-        """Get working host from known dynamic URLs"""
-        # Known working URLs from the dynamic gateway
-        dynamic_urls = [
-            'https://artist.vgwtswi.xyz',
-            'https://ability.vgwtswi.xyz', 
-            'https://am.vgwtswi.xyz',
-            'https://51cg1.com'
-        ]
-        
-        # Test each URL to find a working one
-        for url in dynamic_urls:
+        # 發布頁會輪替站點，僅採用有文章清單的 HTTPS 入口。
+        candidates = []
+        try:
+            page = requests.get('https://cg51.com/', headers=self.headers, proxies=self.proxies, timeout=6)
+            page.raise_for_status()
+            for link in pq(page.content)('a[href]').items():
+                target = urlparse(link.attr('href'))
+                if target.scheme == 'https' and target.hostname and not target.username:
+                    candidates.append('https://' + target.hostname)
+                    if len(candidates) == 4:
+                        break
+        except (requests.RequestException, ValueError):
+            pass
+        candidates += ['https://artist.vgwtswi.xyz', 'https://ability.vgwtswi.xyz',
+                       'https://am.vgwtswi.xyz', 'https://51cg1.com']
+        for origin in dict.fromkeys(candidates):
             try:
-                response = requests.get(url, headers=self.headers, proxies=self.proxies, timeout=10)
-                if response.status_code == 200:
-                    # Verify it has the expected content structure
-                    data = self.getpq(response.text)
-                    articles = data('#index article a')
-                    if len(articles) > 0:
-                        self.log(f"選用可用站點: {url}")
-                        print(f"選用可用站點: {url}")
-                        return url
-            except Exception as e:
+                res = requests.get(origin, headers=self.headers, proxies=self.proxies, timeout=5)
+                if res.ok and res.url.startswith('https://') and pq(res.content)('article h2'):
+                    return urljoin(res.url, '/').rstrip('/')
+            except (requests.RequestException, ValueError):
                 continue
-        
-        # Fallback to first URL if none work (better than crashing)
-        self.log(f"未檢測到可用站點，回退: {dynamic_urls[0]}")
-        print(f"未檢測到可用站點，回退: {dynamic_urls[0]}")
-        return dynamic_urls[0]
-
+        return candidates[-1]
 
     def getlist(self, data, tid=''):
         videos = []
@@ -365,7 +350,7 @@ class Spider(Spider):
         return videos
 
     def getfod(self, id):
-        url = f"{self.host}{id}"
+        url = urljoin(self.host + '/', id)
         data = self.getpq(requests.get(url, headers=self.headers, proxies=self.proxies).text)
         vdata=data('.post-content[itemprop="articleBody"]')
         r=['.txt-apps','.line','blockquote','.tags','.content-tabs']

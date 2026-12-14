@@ -123,7 +123,7 @@ class Spider(BaseSpider):
             "vod_content": info.get("title", ""),
             "vod_remarks": "",
             "vod_play_from": "捷克論壇",
-            "vod_play_url": "$$$".join(parts),
+            "vod_play_url": "#".join(parts),
         }], "parse": 0, "jx": 0}
 
     def playerContent(self, flag, id, vipFlags):

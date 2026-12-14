@@ -2,6 +2,7 @@
 # !/usr/bin/python
 import sys
 import requests
+from urllib.parse import quote
 sys.path.append('..')
 from base.spider import Spider
 
@@ -115,7 +116,7 @@ class Spider(Spider):
             remarks = [item for item in [tag_str, viewers_str, show_type] if item]
             
             videos.append({
-                "vod_id": f"{username}|{remarks}",# ← 把 remarks 拼進去
+                "vod_id": f"id:{id}|{remarks}" if id.isdigit() else f"{username}|{remarks}",
                 "vod_name": username,
                 "vod_pic": f"https://img.doppiocdn.net/thumbs/{stamp}/{id}" if stamp and id else "",
                 "vod_remarks": " | ".join(remarks)
@@ -132,23 +133,28 @@ class Spider(Spider):
         return result
 
     def detailContent(self, array):
-        # array[0] 現在是 "username|remarks" 格式   
-        data = array[0].split('|', 1)
-        username = data[0]
-        remarks = data[1] if len(data) > 1 else "免費直播"
-        
-        domain = f"{self.host}api/front/v2/models/username/{username}/cam"
-        rsp = requests.get(domain, headers=self.headers).json()
+        # 清單已提供房號，保留舊收藏的帳號格式。
+        key, _, remarks = array[0].partition('|')
+        model = key[3:] if key.startswith("id:") and key[3:].isdigit() else "username/" + quote(key, safe="")
+        try:
+            response = requests.get(f"{self.host}api/front/v2/models/{model}/cam", headers=self.headers, timeout=10)
+            response.raise_for_status()
+            rsp = response.json()
+            if not rsp.get("user", {}).get("user") or not rsp.get("cam"):
+                return {"list": []}
+        except (requests.RequestException, ValueError):
+            return {"list": []}
         info = rsp['cam']
         user = rsp['user']['user']
         id = str(user['id'])
+        username = user.get('username') or key
         vod = {
-            "vod_id": id,
-            "vod_name": str(info['topic']).strip(), 
-            "vod_pic": str(user['avatarUrl']),
+            "vod_id": "id:" + id,
+            "vod_name": str(info.get("topic") or username).strip(),
+            "vod_pic": str(user.get('avatarUrl') or ''),
             "vod_director": username,
             "vod_remarks": str(remarks).replace("[", "").replace("]", "").replace("'", "").replace(",", " | "),   # ← 直接這樣處理# ← 直接使用從列表頁傳過來的
-            "vod_area": str(user['country']),
+            "vod_area": str(user.get('country') or ''),
              "vod_actor": username,          # 作者（演員），與導演相同
         "vod_content": f"{self.host}{username}#長按複製到瀏覽器觀看",     # 簡介內容爲鏈接
             'vod_play_from': '飛魚在線',

@@ -1,6 +1,8 @@
 # -*- coding: utf-8 -*-
 import re
 import sys
+import requests
+from urllib.parse import urljoin
 from pyquery import PyQuery as pq
 sys.path.append('..')
 from base.spider import Spider
@@ -11,6 +13,15 @@ class Spider(Spider):
 
     def init(self, extend=""):
         pass
+
+    def _page(self, url):
+        try:
+            rsp = self.fetch(url, timeout=12)
+            if rsp and rsp.text.strip():
+                return pq(rsp.text)
+        except (requests.RequestException, ValueError):
+            pass
+        return pq('<html></html>')
 
     def homeContent(self, filter):
         result = {}
@@ -51,8 +62,8 @@ class Spider(Spider):
         return result
 
     def homeVideoContent(self):
-        rsp = self.fetch("https://theporn.cc/")
-        return {'list': [self.parseVideoItem(item) for item in pq(rsp.text)('.video-list .avdata-outer').items()]}
+        root = self._page("https://theporn.cc/")
+        return {'list': [self.parseVideoItem(item) for item in root('.video-list .avdata-outer').items()]}
 
     def parseVideoItem(self, item):
         try:
@@ -76,8 +87,7 @@ class Spider(Spider):
         else:
             url = f"https://theporn.cc/{tid}/{pg}"
         
-        rsp = self.fetch(url)
-        root = pq(rsp.text)
+        root = self._page(url)
         
         videos = []
         for selector in ['.video-list .avdata-outer', '.avdata-outer', '.video-list .card']:
@@ -116,8 +126,7 @@ class Spider(Spider):
 
     def detailContent(self, array):
         tid = array[0]
-        rsp = self.fetch(f"https://theporn.cc/video/{tid}")
-        root = pq(rsp.text)
+        root = self._page(f"https://theporn.cc/video/{tid}")
         
         title = root('title').text().replace(' - ThePorn', '') or root('.av-big-title .inner-title').text()
         cover = root('.cover-img').attr('src')
@@ -133,7 +142,7 @@ class Spider(Spider):
             'vod_actor': '未知演員',
             'vod_director': '未知導演',
             'vod_area': '未知地區', 
-            'vod_year': '2024',
+            'vod_year': '',
             'vod_remarks': root('.duration').text() or '未知時長',
             'vod_play_from': 'ThePorn',
             'vod_play_url': f'第1集${tid}'
@@ -146,8 +155,7 @@ class Spider(Spider):
         else:
             url = f"https://theporn.cc/search/{key}/{page}"
             
-        rsp = self.fetch(url)
-        root = pq(rsp.text)
+        root = self._page(url)
         
         for selector in ['.search-results .video-item', '.video-list .avdata-outer', '.avdata-outer']:
             video_list = root(selector)
@@ -157,8 +165,7 @@ class Spider(Spider):
         return {'list': []}
 
     def playerContent(self, flag, id, vipFlags):
-        rsp = self.fetch(f"https://theporn.cc/video/{id}")
-        root = pq(rsp.text)
+        root = self._page(f"https://theporn.cc/video/{id}")
         
         hash_id = ""
         for script in root('script').items():
@@ -169,12 +176,15 @@ class Spider(Spider):
                     hash_id = match.group(1)
                     break
         
-        if hash_id:
+        page = f"https://theporn.cc/video/{id}"
+        src = root("video source[src], video[src]").attr("src") or ""
+        if src and not src.startswith("blob:"):
+            src = urljoin(page, src)
+        elif hash_id:
             src = f"https://b2.bttss.cc/videos/{hash_id}/g.m3u8?h=3121efe8979c635"
         else:
-            video_tag = root('video#video-player_html5_api')
-            src = video_tag.attr('src') if video_tag else ""
-        
+            return {"parse": 1, "url": page}
+
         return {
             "parse": 0,
             "playUrl": "",
