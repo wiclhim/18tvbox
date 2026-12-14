@@ -1177,9 +1177,9 @@
 		},
 		{
 			"key": "csp_xbpq_18porn",
-			"name": "[無圖待修]18porn[py]",
+			"name": "18porn[py]",
 			"type": 3,
-			"api": "https://fastly.jsdelivr.net/gh/wiclhim/ihsun@main/tv/py/18porn.py",
+			"api": "https://raw.githubusercontent.com/wiclhim/ihsun/main/tv/py/18porn.py",
 			"searchable": 1,
 			"quickSearch": 1,
 			"filterable": 0,

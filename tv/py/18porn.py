@@ -27,6 +27,8 @@ except ImportError:
 
 class Spider(BaseSpider):
     SITE = "https://iwant-sex.com"
+    SITE_KEY = "csp_xbpq_18porn"
+    THUMB = re.compile(r"(?:webp/)?[A-Za-z0-9_-]+\.(?:png|jpe?g|webp)(?:\.webp)?", re.I)
     HEADERS = {
         "User-Agent": "Mozilla/5.0 (Linux; Android 12) AppleWebKit/537.36 "
                       "(KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36",
@@ -47,11 +49,50 @@ class Spider(BaseSpider):
         self.session.headers.update(self.HEADERS)
 
     def _cover(self, url):
-        if not url or not url.startswith(('https://', 'http://')):
-            return url or ''
-        headers = self.HEADERS
-        referer = headers.get('Referer') or headers.get('referer', '')
-        return url + '#User-Agent$' + headers['User-Agent'] + '#Referer$' + referer
+        if not url:
+            return ""
+        # 有些播放器不解析圖片網址後的 #Referer，改由頻道送出來源標頭。
+        source = urllib.parse.urlsplit(urllib.parse.urljoin(self.SITE + "/", url))
+        folder = "/images/thumbnail/"
+        if source.hostname != "iwant-sex.com" or not source.path.startswith(folder):
+            return url
+        thumb = source.path[len(folder):]
+        if not self.THUMB.fullmatch(thumb):
+            return url
+        proxy = self.getProxyUrl() if hasattr(self, "getProxyUrl") else ""
+        if not proxy:
+            return source.geturl() + "#Referer$" + self.HEADERS["Referer"]
+        params = {"type": "cover", "thumb": thumb}
+        if "siteKey=" not in proxy:
+            params["siteKey"] = self.SITE_KEY
+        return proxy + ("&" if "?" in proxy else "?") + urllib.parse.urlencode(params)
+
+    def localProxy(self, param):
+        thumb = param.get("thumb") or ""
+        if param.get("type") != "cover" or not self.THUMB.fullmatch(thumb):
+            return [400, "text/plain", b"Invalid thumbnail"]
+        # 僅接受本站縮圖路徑。WebP 不可用時再讀取原圖。
+        candidates = [thumb]
+        if thumb.startswith("webp/") and thumb.endswith(".webp") and self.THUMB.fullmatch(thumb[5:-5]):
+            candidates.append(thumb[5:-5])
+        for name in candidates:
+            url = self.SITE + "/images/thumbnail/" + name
+            try:
+                resp = self.session.get(url, headers={"Referer": self.SITE + "/", "Accept": "image/*"},
+                                        timeout=10, allow_redirects=False)
+            except requests.RequestException:
+                continue
+            if resp.status_code != 200:
+                continue
+            data = resp.content
+            # 來源的 .png 檔也可能實際為 JPEG。
+            if data.startswith(b"RIFF") and data[8:12] == b"WEBP":
+                return [200, "image/webp", data]
+            if data.startswith(b"\xff\xd8\xff"):
+                return [200, "image/jpeg", data]
+            if data.startswith(b"\x89PNG\r\n\x1a\n"):
+                return [200, "image/png", data]
+        return [502, "text/plain", b"Thumbnail unavailable"]
 
     def init(self, extend="{}"):
         return None
@@ -109,7 +150,7 @@ class Spider(BaseSpider):
         title = self._title(html)
         pic = ""
         m = re.search(
-            r'<meta property="og:image" content="([^"]+)"', html)
+            r'<meta\s+property="og:image"\s+content="([^"]+)"', html)
         if m:
             pic = m.group(1)
         play_url = ""
@@ -197,8 +238,6 @@ class Spider(BaseSpider):
             im = re.search(r'<img[^>]*data-src="([^"]+)"', chunk)
             if im:
                 pic = im.group(1)
-            if pic.startswith("/"):
-                pic = self.SITE + pic
             remarks = ""
             dm = re.search(
                 r'<div class="duration">.*?([\d:]{4,})', chunk, re.S)
