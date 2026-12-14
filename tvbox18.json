@@ -534,7 +534,7 @@
 			"key": "Hanime.py",
 			"name": "🔍Hanime[py]",
 			"type": 3,
-			"api": "https://raw.githubusercontent.com/wiclhim/ihsun/main/tv/py/Hanime.py",
+			"api": "https://raw.githubusercontent.com/wiclhim/ihsun/ee5ba2039f66a8817ceb7d0947c85462080e98df/tv/py/Hanime.py",
 			"searchable": 1,
 			"quickSearch": 1,
 			"filterable": 0,
@@ -1227,20 +1227,6 @@
 			}
 		},
 		{
-			"key": "csp_xbpq_HOTXXX中文二级.json",
-			"name": "🔍HOTXXX中文二級[免翻]",
-			"type": 3,
-			"api": "csp_XBPQ",
-			"searchable": 1,
-			"quickSearch": 1,
-			"filterable": 0,
-			"ext": "https://fastly.jsdelivr.net/gh/wiclhim/ihsun@main/tv/xbpq/HOTXXX中文二級.json",
-			"style": {
-				"type": "rect",
-				"ratio": 1.65
-			}
-		},
-		{
 			"key": "csp_xbpq_【公众号_半糖碎光】XSMJAV.json",
 			"name": "🔍【公眾號_半糖碎光】XSMJAV.json[免翻]",
 			"type": 3,
@@ -1286,19 +1272,6 @@
 			"name": "🔍91黑料網[py]",
 			"type": 3,
 			"api": "https://raw.githubusercontent.com/wiclhim/ihsun/main/tv/py/91黑料網.py",
-			"searchable": 1,
-			"quickSearch": 1,
-			"filterable": 0,
-			"style": {
-				"type": "rect",
-				"ratio": 1.65
-			}
-		},
-		{
-			"key": "csp_xbpq_x1hub",
-			"name": "🔍X1HUB[py]",
-			"type": 3,
-			"api": "https://raw.githubusercontent.com/wiclhim/ihsun/main/tv/py/x1hub.py",
 			"searchable": 1,
 			"quickSearch": 1,
 			"filterable": 0,
@@ -1388,76 +1361,6 @@
 				"ratio": 1.65
 			}
 		},
-		{
-			"key": "csp_xbpq_色多多(扑街仔).json",
-			"name": "🔍色多多(撲街仔).json[xbpq]",
-			"type": 3,
-			"api": "csp_XBPQ",
-			"searchable": 1,
-			"quickSearch": 1,
-			"filterable": 0,
-			"ext": "https://fastly.jsdelivr.net/gh/wiclhim/ihsun@main/tv/xbpq/色多多(撲街仔).json",
-			"style": {
-				"type": "rect",
-				"ratio": 1.65
-			}
-		},
-		{
-			"key": "csp_xbpq_萝莉酒吧.json",
-			"name": "🔍蘿莉酒吧.json[xbpq]",
-			"type": 3,
-			"api": "csp_XBPQ",
-			"searchable": 1,
-			"quickSearch": 1,
-			"filterable": 0,
-			"ext": "https://fastly.jsdelivr.net/gh/wiclhim/ihsun@main/tv/xbpq/蘿莉酒吧.json",
-			"style": {
-				"type": "rect",
-				"ratio": 1.65
-			}
-		},
-		{
-			"key": "csp_xbpq_蝴蝶情.json",
-			"name": "🔍蝴蝶情.json[xbpq][免翻]",
-			"type": 3,
-			"api": "csp_XBPQ",
-			"searchable": 1,
-			"quickSearch": 1,
-			"filterable": 0,
-			"ext": "https://fastly.jsdelivr.net/gh/wiclhim/ihsun@main/tv/xbpq/蝴蝶情.json",
-			"style": {
-				"type": "rect",
-				"ratio": 1.65
-			}
-		},
-		{
-			"key": "csp_xbpq_佛跳墙(二级).json",
-			"name": "🔍佛跳牆(二級).json[xbpq]",
-			"type": 3,
-			"api": "csp_XBPQ",
-			"searchable": 1,
-			"quickSearch": 1,
-			"filterable": 0,
-			"ext": "https://fastly.jsdelivr.net/gh/wiclhim/ihsun@main/tv/xbpq/佛跳牆(二級).json",
-			"style": {
-				"type": "rect",
-				"ratio": 1.65
-			}
-		},
-		{
-			"key": "csp_xbpq_🔞才是源动力_极乐禁区(修复二级翻页bug).json",
-			"name": "🔍🔞極樂禁區[xbpq]",
-			"type": 3,
-			"api": "csp_XBPQ",
-			"searchable": 1,
-			"quickSearch": 1,
-			"filterable": 0,
-			"ext": "https://fastly.jsdelivr.net/gh/wiclhim/ihsun@main/tv/xbpq/🔞才是源動力_極樂禁區(修復二級翻頁bug).json",
-			"style": {
-				"type": "rect",
-				"ratio": 1.65
-			}
-		},
 		
 		
 		{
@@ -1484,20 +1387,6 @@
 			"style": {
 				"type": "rect",
 				"ratio": 1.8
-			}
-		},
-		{
-			"key": "csp_XYQHiker_spankbang",
-			"name": "🔞[待修復]spankbang[XYQHiker]",
-			"type": 3,
-			"api": "csp_XYQHiker",
-			"searchable": 0,
-			"quickSearch": 0,
-			"filterable": 0,
-			"ext": "https://fastly.jsdelivr.net/gh/wiclhim/ihsun@main/tv/XYQHiker/spankbang.json",
-			"style": {
-				"type": "rect",
-				"ratio": 1.6
 			}
 		},
 		{
@@ -1684,20 +1573,6 @@
 			}
 		},
 		{
-			"key": "csp_XYQHiker_小嫂子av",
-			"name": "🔞小嫂子AV[XYQHiker]",
-			"type": 3,
-			"api": "csp_XYQHiker",
-			"searchable": 1,
-			"quickSearch": 1,
-			"filterable": 0,
-			"ext": "https://fastly.jsdelivr.net/gh/wiclhim/ihsun@main/tv/XYQHiker/小嫂子av.json",
-			"style": {
-				"type": "rect",
-				"ratio": 1.6
-			}
-		},
-		{
 			"key": "csp_XYQHiker_小黄书x",
 			"name": "🔞小黃書🔗[py]",
 			"type": 3,
@@ -1727,7 +1602,7 @@
 			"key": "hanime1_me_py",
 			"name": "🔞Hanime1[py]",
 			"type": 3,
-			"api": "https://raw.githubusercontent.com/wiclhim/ihsun/main/tv/py/hanime1_me.py",
+			"api": "https://raw.githubusercontent.com/wiclhim/ihsun/ee5ba2039f66a8817ceb7d0947c85462080e98df/tv/py/hanime1_me.py",
 			"searchable": 1,
 			"quickSearch": 1,
 			"filterable": 0,
@@ -1766,7 +1641,7 @@
 			"key": "csp_XYQHiker_ACG漫画网",
 			"name": "🔞ACG漫畫網[py]",
 			"type": 3,
-			"api": "https://fastly.jsdelivr.net/gh/wiclhim/ihsun@main/tv/py/ACG漫畫網.py",
+			"api": "https://raw.githubusercontent.com/wiclhim/ihsun/ee5ba2039f66a8817ceb7d0947c85462080e98df/tv/py/ACG漫畫網.py",
 			"searchable": 1,
 			"quickSearch": 1,
 			"filterable": 0,
@@ -1997,20 +1872,6 @@
 			}
 		},
 		{
-			"key": "csp_XYQHiker_有爱爱uaa",
-			"name": "🔍🔞有愛愛uaa🔗[XYQHiker]",
-			"type": 3,
-			"api": "csp_XYQHiker",
-			"searchable": 1,
-			"quickSearch": 1,
-			"filterable": 0,
-			"ext": "https://fastly.jsdelivr.net/gh/wiclhim/ihsun@main/tv/XYQHiker/有愛愛.json",
-			"style": {
-				"type": "rect",
-				"ratio": 1.75
-			}
-		},
-		{
 			"key": "av6k_cc_py",
 			"name": "🔍🔞AV6K[py]",
 			"type": 3,
@@ -2044,20 +1905,6 @@
 			"searchable": 1,
 			"quickSearch": 1,
 			"filterable": 0,
-			"style": {
-				"type": "rect",
-				"ratio": 1.6
-			}
-		},
-		{
-			"key": "csp_XYQHiker_javffm",
-			"name": "🔍🔞JAVFFM[XYQHiker][免翻]",
-			"type": 3,
-			"api": "csp_XYQHiker",
-			"searchable": 1,
-			"quickSearch": 1,
-			"filterable": 0,
-			"ext": "https://fastly.jsdelivr.net/gh/wiclhim/ihsun@main/tv/XYQHiker/javffm.json",
 			"style": {
 				"type": "rect",
 				"ratio": 1.6
@@ -2126,16 +1973,6 @@
 				"type": "rect",
 				"ratio": 1.6
 			}
-		},
-		{
-			"key": "csp_xBPQ_搞aa",
-			"name": "🔞GAOAA[xbpq][免翻]",
-			"type": 3,
-			"api": "csp_XBPQ",
-			"searchable": 1,
-			"quickSearch": 1,
-			"filterable": 0,
-			"ext": "https://fastly.jsdelivr.net/gh/wiclhim/ihsun@main/tv/xbpq/gaoaaxxx.json"
 		},
 		
 		
