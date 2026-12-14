@@ -418,6 +418,12 @@ class Spider(Spider):
     pkey = self._pick_pkey(text)
     return text, pkey
 
+  def _stream_proxy(self):
+    base = self.getProxyUrl()
+    if 'siteKey=' not in base:
+      base += ('&' if '?' in base else '?') + 'siteKey=' + quote('stripchat直播通用弹幕-py', safe='')
+    return base
+
   def playerContent(self, flag, id, vipFlags):
     urls = []
     try:
@@ -468,7 +474,7 @@ class Spider(Spider):
             qn_start = line.find('NAME="') + 6
             qn = line[qn_start : line.find('"', qn_start)]
             full_url = self._with_auth(lines[i + 1], pkey)
-            urls.extend([qn, f'{self.getProxyUrl()}&url={quote(full_url)}'])
+            urls.extend([qn, f'{self._stream_proxy()}&url={quote(full_url)}'])
 
       # --- 線路1: StripChat (主線路, doppiocdn.org) ---
       else:
@@ -481,15 +487,15 @@ class Spider(Spider):
             qn_start = line.find('NAME="') + 6
             qn = line[qn_start : line.find('"', qn_start)]
             full_url = self._with_auth(lines[i + 1], pkey)
-            urls.extend([qn, f'{self.getProxyUrl()}&url={quote(full_url)}'])
+            urls.extend([qn, f'{self._stream_proxy()}&url={quote(full_url)}'])
 
       # 關聯彈幕請求接口
       return {
           'url': urls,
-          'parse': '0',
+          'parse': 0,
           'position': '0',
           'header': headers,
-          'danmaku': f'{self.getProxyUrl()}&type=danmu&room={sid}',
+          'danmaku': f'{self._stream_proxy()}&type=danmu&room={sid}',
       }
     except Exception as e:
       self.log(f'播放失敗 {id}: {e}')
@@ -702,7 +708,7 @@ class Spider(Spider):
           new_url = mouflon.replace(
               encrypted, self._decode(encrypted[::-1], self.stripchat_key)
           )
-          proxy_url = f'{self.getProxyUrl()}&type=media&url={quote(new_url)}'
+          proxy_url = f'{self._stream_proxy()}&type=media&url={quote(new_url)}'
           lines[i + 1] = self.URL_PATTERN.sub(proxy_url, lines[i + 1])
         except Exception as e:
           self.log(f'分片解密跳過: {e}')
@@ -712,7 +718,7 @@ class Spider(Spider):
         if match:
           original_url = match.group(1)
           proxy_url = (
-              f'{self.getProxyUrl()}&type=media&url={quote(original_url)}'
+              f'{self._stream_proxy()}&type=media&url={quote(original_url)}'
           )
           lines[i] = line.replace(original_url, proxy_url)
     return '\n'.join(lines)

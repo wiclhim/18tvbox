@@ -8,9 +8,7 @@ ul.video-items 下的 li.video-item（標題為 img alt、
 封面 img data-src）；分類為 /videos/category/{code}/{pg}/；
 搜尋 /videos/search/{kw}/ 會轉到 /videos/tag/{kw}/，
 翻頁 /videos/tag/{kw}/{pg}/。
-詳情頁隱藏的 <video id="player" src="https://91spx.com
-/videos/webm/{id}.webm"> 即為播放連結（實測 200，
-video/webm），直接播放。
+詳情頁隱藏的 WebM 為短片，使用 og:video 指定的站方播放器。
 """
 import re
 import time
@@ -173,18 +171,11 @@ class Spider(BaseSpider):
             r'<meta property="og:image" content="([^"]+)"', html)
         if m:
             pic = m.group(1)
-        play_url = ""
-        m = re.search(
-            r'<video[^>]*id="player"[^>]*src="([^"]+)"', html)
-        if m:
-            play_url = m.group(1)
-        if not play_url:
-            m = re.search(
-                r'(https?://[^\s"\'\\]+/videos/webm/\d+\.webm)', html)
-            if m:
-                play_url = m.group(1)
-        if not play_url:
-            return {"list": [], "parse": 0, "jx": 0}
+        # 頁面中隱藏的 WebM 只有約 12 秒，交由站方播放器開啟正片。
+        m = re.search(r'<meta\s+property="og:video"\s+content="([^"]+)"', html)
+        play_url = m.group(1) if m else url
+        if not play_url.startswith(self.SITE + "/videos/embed/"):
+            play_url = url
         if not pic:
             m = re.search(
                 r'<video[^>]*id="player"[^>]*poster="([^"]+)"', html)
@@ -197,14 +188,14 @@ class Spider(BaseSpider):
             "vod_content": title,
             "vod_remarks": "",
             "vod_play_from": "91視頻",
-            "vod_play_url": "播放$" + play_url,
+            "vod_play_url": "站方播放器$" + play_url,
         }], "parse": 0, "jx": 0}
 
     def playerContent(self, flag, id, vipFlags):
         url = str(id or "")
         if not url:
             return {"parse": 0, "playUrl": "", "url": ""}
-        return {"parse": 0, "playUrl": "", "url": url,
+        return {"parse": 1, "playUrl": "", "url": url,
                 "header": {"User-Agent": self.HEADERS["User-Agent"],
                            "Referer": self.SITE + "/"}}
 

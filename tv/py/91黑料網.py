@@ -254,6 +254,11 @@ class Spider(BaseSpider):
             except (requests.RequestException, ValueError):
                 pass
             return {"parse": 0, "playUrl": "", "url": ""}
+        if re.fullmatch(r"article:\d+:\d+:\d+", token) and base:
+            _, cid, index, post = token.split(":")
+            page = base + "/archives/" + post + "/"
+            return {"parse": 0, "playUrl": "", "url": self._article_stream(base, page, cid, index),
+                    "header": {"User-Agent": self.HEADERS["User-Agent"], "Referer": page}}
         if not token:
             return {"parse": 0, "playUrl": "", "url": ""}
         return {"parse": 0, "playUrl": "", "url": token,
@@ -406,25 +411,28 @@ class Spider(BaseSpider):
         tags = re.findall(
             r'<video[^>]*data-playback-cid="(\d+)"'
             r'[^>]*data-playback-index="(\d+)"', html)
+        post = re.search(r"/archives/(\d+)", url)
         for idx, (cid, vindex) in enumerate(tags):
-            try:
-                resp = self.session.post(
-                    base + "/playback",
-                    json={"cid": int(cid), "index": int(vindex)},
-                    headers={"Referer": url,
-                             "Content-Type": "application/json"},
-                    timeout=25)
-                body = resp.json()
-                streams = (body.get("data") or {}).get("streams") or {}
-                main = streams.get("main") or ""
-                if resp.status_code == 200 and body.get("code") == 0 \
-                        and main:
-                    label = "播放" if len(tags) == 1 else \
-                        "第%d段" % (idx + 1)
-                    lines.append("%s$%s" % (label, main))
-            except (requests.RequestException, ValueError):
-                continue
+            label = "播放" if len(tags) == 1 else "第%d段" % (idx + 1)
+            token = ("article:%s:%s:%s" % (cid, vindex, post.group(1)) if post
+                     else self._article_stream(base, url, cid, vindex))
+            if token:
+                lines.append("%s$%s" % (label, token))
         return lines
+
+    def _article_stream(self, base, url, cid, index):
+        # 站方連結有時效，只在選取影片後請求該段。
+        try:
+            resp = self.session.post(
+                base + "/playback", json={"cid": int(cid), "index": int(index)},
+                headers={"Referer": url, "Content-Type": "application/json"}, timeout=20)
+            resp.raise_for_status()
+            body = resp.json()
+            if body.get("code") == 0:
+                return ((body.get("data") or {}).get("streams") or {}).get("main") or ""
+        except (requests.RequestException, ValueError, AttributeError):
+            pass
+        return ""
 
     def _drama_episodes(self, html):
         episodes = []

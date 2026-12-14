@@ -53,7 +53,14 @@ class Spider(BaseSpile):
             url = "https:" + url
         elif url.startswith("/"):
             url = self.image_host + url
-        return url + '#User-Agent$' + self.headers['User-Agent'] + '#Referer$' + self.headers['Referer']
+        source = urllib.parse.urlsplit(url)
+        if source.netloc not in ("36.je:36", "3334.nl:33") or not hasattr(self, 'getProxyUrl'):
+            return url
+        base = self.getProxyUrl()
+        params = {"type": "cover", "url": url}
+        if "siteKey=" not in base:
+            params["siteKey"] = "神秘影院"
+        return base + ("&" if "?" in base else "?") + urllib.parse.urlencode(params)
 
     def parse(self, el):
         """解析卡片"""
@@ -249,7 +256,21 @@ class Spider(BaseSpile):
         return {"parse": 0, "url": f"{self.video_host}/{vid}/hls/index.m3u8", "header": self.headers}
 
     def localProxy(self, param):
-        return {"code": 404, "content": ""}
+        url = param.get("url") or ""
+        if param.get("type") != "cover" or not re.fullmatch(
+                r"https://(?:36\.je:36|3334\.nl:33)/[\w-]+\.jpg", url):
+            return [400, "text/plain", b"Invalid cover"]
+        try:
+            res = requests.get(url, headers=self.headers, timeout=10, allow_redirects=False)
+            if res.status_code == 200:
+                data = res.content
+                if data.startswith(b"\xff\xd8\xff"):
+                    return [200, "image/jpeg", data]
+                if data.startswith(b"RIFF") and data[8:12] == b"WEBP":
+                    return [200, "image/webp", data]
+        except requests.RequestException:
+            pass
+        return [502, "text/plain", b"Cover unavailable"]
 
     def isVideoFormat(self, url):
         return ".m3u8" in url.lower()

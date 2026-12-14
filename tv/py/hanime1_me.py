@@ -29,7 +29,7 @@ class Spider(BaseSpider):
         return 'Hanime1'
 
     def isVideoFormat(self, url):
-        return '.mp4' in str(url or '')
+        return str(url or '').split('?', 1)[0].lower().endswith('.mp4')
 
     def manualVideoCheck(self):
         return False
@@ -41,8 +41,13 @@ class Spider(BaseSpider):
         for _ in range(2):
             try:
                 response = self.session.get(url, timeout=15)
+                if response.status_code in (401, 403, 429):
+                    return None
                 if response.status_code == 200:
-                    return response.text
+                    text = response.content.decode('utf-8', 'replace')
+                    if 'cf-chl-' in text or '<title>Just a moment' in text:
+                        return None
+                    return text
             except requests.RequestException:
                 pass
         return ''
@@ -55,7 +60,11 @@ class Spider(BaseSpider):
             link = card.select_one('a.video-link[href*="/watch?v="]')
             if not link:
                 continue
-            url = urljoin(self.HOST, link.get('href', ''))
+            # 備援頁只提供清單，播放一律依影片編號重新取得原站來源。
+            vid = link['href'].split('/watch?v=', 1)[-1].split('&')[0]
+            if not vid.isdigit():
+                continue
+            url = self.HOST + '/watch?v=' + vid
             if url in seen:
                 continue
             title = card.select_one('.title')
@@ -72,35 +81,48 @@ class Spider(BaseSpider):
             })
         return out
 
+    def _listing(self, url):
+        for host in (self.HOST, 'https://www.hanime888.com'):
+            text = self._get(url.replace(self.HOST, host, 1))
+            if text is None:
+                return []
+            items = self._list(text)
+            if items:
+                return items
+        return []
+
     def homeContent(self, filter):
         return {'class': [{'type_id': name, 'type_name': name} for name in self.CATEGORIES],
                 'list': self.homeVideoContent()['list']}
 
     def homeVideoContent(self):
-        return {'list': self._list(self._get(self.HOST + '/search?sort=最新上市'))}
+        return {'list': self._listing(self.HOST + '/search?sort=最新上市')}
 
     def categoryContent(self, tid, pg, filter, extend):
         page = max(1, int(pg or 1))
         term = '' if tid == '全部' else quote(str(tid or ''))
         url = f'{self.HOST}/search?query={term}&sort=最新上市&page={page}'
-        items = self._list(self._get(url))
+        items = self._listing(url)
         return {'list': items, 'page': page, 'pagecount': 9999 if items else page,
                 'limit': len(items) or 60, 'total': 0}
 
     def searchContent(self, key, quick, pg='1'):
         page = max(1, int(pg or 1))
         url = f'{self.HOST}/search?query={quote(str(key or ""))}&page={page}'
-        items = self._list(self._get(url)) if key else []
+        items = self._listing(url) if key else []
         return {'list': items, 'page': page, 'pagecount': 9999 if items else page,
                 'limit': len(items), 'total': 0}
 
     def _sources(self, page_url):
-        soup = BeautifulSoup(self._get(page_url), 'html.parser')
+        prefix = self.HOST + '/watch?v='
+        if not page_url.startswith(prefix) or not page_url[len(prefix):].isdigit():
+            return None, {}
+        soup = BeautifulSoup(self._get(page_url) or '', 'html.parser')
         sources = {}
         for source in soup.select('#player source[src]'):
             quality = source.get('size') or ''
             media = source.get('src') or ''
-            if quality.isdigit() and self.isVideoFormat(media):
+            if quality.isdigit() and self.isVideoFormat(media) and '/jmpres/' not in media:
                 sources[quality] = urljoin(page_url, media)
         return soup, sources
 

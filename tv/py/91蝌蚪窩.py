@@ -333,18 +333,18 @@ class Spider(BaseSpider):
     def homeContent(self, filter):
         try:
             text = self._fetch(self.host)
-            if text: self._cached_categories = self._load_categories(text)
+            if text: self._cached_categories = self._load_categories(text) or self._cached_categories
             cats = self._cached_categories or []
-            items = self._get_list(cats[0]['type_id'], 1) if cats else []
+            items = self._parse_list(text) if text else []
+            if not items and cats:
+                items = self._get_list(cats[0]['type_id'], 1)
             return {'class': cats, 'list': items}
         except Exception as e:
             self._log(f'homeContent: {e}')
             return {'class': [], 'list': []}
 
     def homeVideoContent(self):
-        if self._cached_categories:
-            return {'list': self._get_list(self._cached_categories[0]['type_id'], 1)}
-        return {'list': []}
+        return {'list': self.homeContent(False).get('list', [])}
 
     def categoryContent(self, tid, pg, filter, extend):
         try:

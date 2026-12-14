@@ -171,35 +171,13 @@ class Spider(Spider):
         pass
 
     def playerContent(self, flag, id, vipFlags):
-        domain = f"https://edge-hls.sacfedge.com/hls/{id}/master/{id}_auto.m3u8?playlistType=lowLatency"
-        rsp = requests.get(domain, headers=self.headers).text
-        lines = rsp.strip().split('\n')
-        psch = ''
-        pkey = ''
-        url = []
-        for i, line in enumerate(lines):
-            if line.startswith('#EXT-X-MOUFLON:'):
-                parts = line.split(':')
-                if len(parts) >= 4:
-                    psch = parts[2]
-                    pkey = parts[3]
-            if '#EXT-X-STREAM-INF' in line:
-                name_start = line.find('NAME="') + 6
-                name_end = line.find('"', name_start)
-                qn = line[name_start:name_end]
-                # URL在下一行
-                url_base = lines[i + 1]
-                # 組合最終的URL，並加上psch和pkey參數
-                full_url = f"{url_base}&psch={psch}&pkey={pkey}"
-                # 將畫質和URL添加到列表中
-                url.append(qn)
-                url.append(full_url)
-        result = {}
-        result["url"] = url
-        result["parse"] = '0'
-        result["contentType"] = ''
-        result["header"] = self.headers
-        return result
+        # 保留站方主清單中的完整相對路徑與參數，由播放器自動選擇畫質。
+        mid = str(id).strip()
+        if not mid.isdigit():
+            return {"parse": 0, "url": ""}
+        master = f"https://edge-hls.sacfedge.com/hls/{mid}/master/{mid}_auto.m3u8?playlistType=lowLatency"
+        return {"url": master, "parse": 0, "header": self.headers,
+                "contentType": "application/vnd.apple.mpegurl"}
 
     def localProxy(self, param):
         pass

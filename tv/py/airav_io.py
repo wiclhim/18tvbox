@@ -43,7 +43,7 @@ class Spider(BaseSpider):
     def _get(self, url):
         try:
             response = self.session.get(url, timeout=15)
-            return response.text if response.status_code == 200 else ''
+            return response.content.decode('utf-8', 'replace') if response.status_code == 200 else ''
         except requests.RequestException:
             return ''
 
@@ -54,15 +54,16 @@ class Spider(BaseSpider):
         for card in soup.select('.oneVideo'):
             link = card.select_one('a[href*="/video?hid="]')
             image = card.select_one('img')
-            if not link or not image:
+            if not link:
                 continue
             url = urljoin(self.HOST, link.get('href', ''))
-            title = image.get('alt') or link.get_text(' ', strip=True)
+            pic = (image.get('data-src') or image.get('src')) if image else ''
+            title = (image.get('alt') if image else '') or link.get('title') or link.get_text(' ', strip=True)
             if not title or url in seen:
                 continue
             seen.add(url)
             out.append({'vod_id': url, 'vod_name': title.strip(),
-                        'vod_pic': urljoin(self.HOST, image.get('src') or ''),
+                        'vod_pic': urljoin(self.HOST, pic) if pic else '',
                         'vod_remarks': ''})
         return out
 
@@ -71,7 +72,10 @@ class Spider(BaseSpider):
                 'list': self.homeVideoContent()['list']}
 
     def homeVideoContent(self):
-        return {'list': self._list(self._get(self.HOST + '/'))}
+        items = self._list(self._get(self.HOST + '/'))
+        if not items:
+            return self.categoryContent('1', 1, False, {})
+        return {'list': items}
 
     def categoryContent(self, tid, pg, filter, extend):
         page = max(1, int(pg or 1))

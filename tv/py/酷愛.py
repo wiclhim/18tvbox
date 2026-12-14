@@ -91,10 +91,8 @@ class Spider(Spider):
         
         play_urls = []
         
-        if iframe:
-            iframe_src = iframe.get('src')
-            if iframe_src.startswith('//'):
-                iframe_src = 'https:' + iframe_src
+        if iframe and iframe.get('src'):
+            iframe_src = urljoin(detail_url, iframe['src'])
             
             # 關鍵：帶上 Referer 請求 iframe 頁面內容
             try:
@@ -110,15 +108,15 @@ class Spider(Spider):
                 # 優先匹配 script 中的地址
                 video_links = re.findall(r'(https?://[^\s"\'<>\]]+\.(?:m3u8|mp4)[^\s"\'<>\]]*)', if_html)
                 
+                # 優先由原站播放器開啟，避免重複使用詳情頁上的過期連結。
+                play_urls.append(f"站方播放器${iframe_src}")
                 if video_links:
                     # 過濾並去重
                     for link in video_links:
                         clean_link = re.sub(r'["\'\s\\,;].*$', '', link)
-                        play_urls.append(f"內置播放器${clean_link}")
-                else:
-                    # 如果代碼層面解析不到直鏈，則把 iframe 傳給殼子開啓嗅探
-                    play_urls.append(f"外部嗅探${iframe_src}")
-                    
+                        if clean_link and not any(x.endswith('$' + clean_link) for x in play_urls):
+                            play_urls.append(f"內置播放器${clean_link}")
+
             except Exception as e:
                 # 異常處理： fallback 到嗅探模式
                 play_urls.append(f"解析出錯嗅探${iframe_src}")

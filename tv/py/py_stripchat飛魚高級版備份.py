@@ -375,6 +375,12 @@ class Spider(Spider):
         ]
     }
 
+  def _stream_proxy(self):
+    base = self.getProxyUrl()
+    if 'siteKey=' not in base:
+      base += ('&' if '?' in base else '?') + 'siteKey=' + quote('stripchat2-py', safe='')
+    return base
+
   def playerContent(self, flag, id, vipFlags):
     urls = []
     try:
@@ -413,7 +419,7 @@ class Spider(Spider):
             qn_start = line.find('NAME="') + 6
             qn = line[qn_start : line.find('"', qn_start)]
             full_url = f'{lines[i+1]}&psch={psch}&pkey={pkey}&preferredVideoCodec={self.stripchat_preferredVideoCodec}'
-            urls.extend([qn, f'{self.getProxyUrl()}&url={quote(full_url)}'])
+            urls.extend([qn, f'{self._stream_proxy()}&url={quote(full_url)}'])
 
       # --- 線路1: StripChat (主線路) ---
       else:
@@ -427,9 +433,9 @@ class Spider(Spider):
             qn_start = line.find('NAME="') + 6
             qn = line[qn_start : line.find('"', qn_start)]
             full_url = f'{lines[i+1]}&psch={psch}&pkey={pkey}&preferredVideoCodec={self.stripchat_preferredVideoCodec}'
-            urls.extend([qn, f'{self.getProxyUrl()}&url={quote(full_url)}'])
+            urls.extend([qn, f'{self._stream_proxy()}&url={quote(full_url)}'])
 
-      return {'url': urls, 'parse': '0', 'position': '0', 'header': headers}
+      return {'url': urls, 'parse': 0, 'position': '0', 'header': headers}
     except Exception as e:
       self.log(f'播放失敗 {id}: {e}')
       return {'url': urls, 'parse': 0}
@@ -488,14 +494,14 @@ class Spider(Spider):
         new_url = mouflon.replace(
             encrypted, self._decode(encrypted[::-1], self.stripchat_key)
         )
-        proxy_url = f'{self.getProxyUrl()}&type=media&url={quote(new_url)}'
+        proxy_url = f'{self._stream_proxy()}&type=media&url={quote(new_url)}'
         lines[i + 1] = self.URL_PATTERN.sub(proxy_url, lines[i + 1])
       elif line.startswith('#EXT-X-MAP:URI'):
         match = self.MAP_URI_PATTERN.search(line)
         if match:
           original_url = match.group(1)
           proxy_url = (
-              f'{self.getProxyUrl()}&type=media&url={quote(original_url)}'
+              f'{self._stream_proxy()}&type=media&url={quote(original_url)}'
           )
           lines[i] = line.replace(original_url, proxy_url)
     return '\n'.join(lines)

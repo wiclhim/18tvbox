@@ -39,11 +39,13 @@ class Spider(BaseSpider):
     def _rooms(self):
         try:
             response = self.session.get(self.HOST + '/', timeout=15)
+            if response.status_code in (502, 503, 504):
+                response = self.session.get(self.HOST + '/', timeout=15)
             if response.status_code != 200:
                 return []
         except requests.RequestException:
             return []
-        soup = BeautifulSoup(response.text, 'html.parser')
+        soup = BeautifulSoup(response.content.decode('utf-8', 'replace'), 'html.parser')
         rooms = []
         seen = set()
         for link in soup.select('a[data-esid][data-chathost][href]'):
@@ -51,6 +53,7 @@ class Spider(BaseSpider):
             esid = link.get('data-esid', '').strip()
             chathost = link.get('data-chathost', '').strip()
             image = link.select_one('img')
+            pic = (image.get('data-src') or image.get('src')) if image else ''
             name = link.get('data-name', '').strip() or (image.get('alt', '').strip() if image else '') or chathost
             if not esid or not chathost or room_url in seen:
                 continue
@@ -60,7 +63,7 @@ class Spider(BaseSpider):
                 'esid': esid,
                 'chathost': chathost,
                 'name': name,
-                'pic': urljoin(self.HOST, image.get('src', '')) if image else '',
+                'pic': urljoin(self.HOST, pic) if pic else '',
                 'gender': link.get('data-gender', ''),
                 'quality': link.get('data-vq', ''),
             })

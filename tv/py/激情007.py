@@ -242,7 +242,10 @@ class Spider(BaseSpider):
     def init(self, extend=''):
         self.session.verify = False
         self.session.headers.update(self._get_headers())
-        _start_proxy()
+        try:
+            _start_proxy()
+        except (OSError, RuntimeError):
+            self._log('本機圖片服務未啟動，改用原始圖片網址')
         text = self._fetch(self.host)
         if text:
             self._load_categories(text)
@@ -253,7 +256,7 @@ class Spider(BaseSpider):
             'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
             'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,image/webp,*/*;q=0.8',
             'Accept-Language': 'zh-CN,zh;q=0.9,en;q=0.8',
-            'Accept-Encoding': 'gzip, deflate, br',
+            'Accept-Encoding': 'gzip, deflate',
             'Connection': 'keep-alive',
             'Upgrade-Insecure-Requests': '1',
             'Sec-Fetch-Dest': 'document',
@@ -270,7 +273,7 @@ class Spider(BaseSpider):
 
     def _proxy_url(self, url):
         if not url: return ''
-        if url.startswith('http://127.0.0.1'):
+        if not _proxy_started or url.startswith('http://127.0.0.1'):
             return url
         return f'http://127.0.0.1:{_proxy_port}/{quote(url, safe="")}'
 
@@ -322,7 +325,8 @@ class Spider(BaseSpider):
             seen.add(name)
             tid = path.split('/')[-1].split('-')[0]
             cats.append({'type_id': tid, 'type_name': name})
-        self._categories_cache = cats
+        if cats:
+            self._categories_cache = cats
         return cats
 
     def _get_category_name(self, tid):
@@ -394,8 +398,8 @@ class Spider(BaseSpider):
             if text:
                 self._load_categories(text)
             cats = self._categories_cache or []
-            items = []
-            if cats:
+            items = self._parse_list(text) if text else []
+            if not items and cats:
                 items = self._get_list(cats[0]['type_id'], 1)
             return {
                 'class': cats,
@@ -415,11 +419,8 @@ class Spider(BaseSpider):
             }
 
     def homeVideoContent(self):
-        if self._categories_cache:
-            return {'list': self._get_list(self._categories_cache[0]['type_id'], 1)}
-        return {'list': []}
+        return {'list': self.homeContent(False).get('list', [])}
 
-    # ----- 分類內容 -----
     def categoryContent(self, tid, pg, filter, extend):
         try:
             page = int(pg) if pg else 1

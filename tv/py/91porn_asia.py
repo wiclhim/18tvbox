@@ -97,16 +97,21 @@ class Spider(BaseSpider):
             resp = self.session.get(url, timeout=20)
         except requests.RequestException:
             return {"list": [], "parse": 0, "jx": 0}
-        if resp.status_code >= 400:
+        # 有些詳情頁回 500，但仍帶有完整的影片中繼資料。
+        if resp.status_code not in (200, 500) or not resp.content:
             return {"list": [], "parse": 0, "jx": 0}
-        root = etree.HTML(resp.content)
+        root = etree.HTML(resp.content.decode("utf-8", "replace"))
+        if root is None:
+            return {"list": [], "parse": 0, "jx": 0}
         title = self._meta(root, "property", "og:title")
         if not title:
             title = self._clean(root.xpath("string(//title)"))
         pic = self._meta(root, "property", "og:image")
         desc = self._meta(root, "name", "description")
         mp4 = root.xpath("//meta[@itemprop='contentUrl']/@content")
-        play_url = "播放$%s" % mp4[0] if mp4 else ""
+        if not mp4 or not mp4[0].startswith(("https://", "http://")):
+            return {"list": [], "parse": 0, "jx": 0}
+        play_url = "播放$" + urllib.parse.quote(mp4[0], safe=":/?&=%+@,;-._~")
         vod = {"vod_id": url, "vod_name": title, "vod_pic": pic,
                "vod_content": desc, "vod_play_from": "91porn_asia",
                "vod_play_url": play_url}
@@ -140,7 +145,7 @@ class Spider(BaseSpider):
                 continue
             title = (a[0].get("title") or "").strip()
             href = a[0].get("href") or ""
-            img = art.xpath(".//img[@data-src]/@data-src | .//img[@src]/@src")
+            img = art.xpath('.//img/@data-src') or art.xpath('.//img/@src')
             pic = img[0] if img else ""
             views = self._clean("".join(
                 art.xpath(".//*[contains(@class,'views')]//text()")))

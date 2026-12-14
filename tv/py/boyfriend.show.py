@@ -174,6 +174,12 @@ class Spider(Spider):
         ]
         return result
 
+    def _stream_proxy(self):
+        base = self.getProxyUrl()
+        if 'siteKey=' not in base:
+            base += ('&' if '?' in base else '?') + 'siteKey=' + quote('boyfriend', safe='')
+        return base
+
     def playerContent(self, flag, id, vipFlags):
         # 主索引m3u8
         url = f"https://edge-hls.doppiocdn.net/hls/{id}/master/{id}_auto.m3u8?playlistType=lowLatency"
@@ -194,18 +200,20 @@ class Spider(Spider):
                 url_base = lines[i + 1]
                 # 組合最終的URL，並加上psch和pkey參數
                 full_url = f"{url_base}&psch={psch}&pkey={pkey}"
-                proxy_url = f"{self.getProxyUrl()}&url={quote(full_url)}"
+                proxy_url = f"{self._stream_proxy()}&url={quote(full_url)}"
                 # 將畫質和URL添加到列表中
                 urls.extend([qn, proxy_url])
         return {
             "url": urls,
-            "parse": '0',
+            "parse": 0,
             "contentType": '',
             "header": self.headers
         }
 
     def localProxy(self, param):
-        url = unquote(param['url'])
+        url = param['url']
+        if not url.startswith(('https://', 'http://')):
+            url = unquote(url)
         data = self.fetch(url)
         if data.status_code == 403:
             data = self.fetch(re.sub(r'\d+p\d*\.m3u8', '160p_blurred.m3u8', url))

@@ -92,8 +92,6 @@ class Spider(Spider):
         rsp.encoding='utf-8';html_text=rsp.text
         try:root_text=pq(html_text)
         except:root_text=None
-        try:root_content=pq(rsp.content)
-        except:root_content=None
         title=(root_text('title').text()if root_text else'')or''
         if' - 黑料網'in title:title=title.replace(' - 黑料網','')
         pic=''
@@ -107,8 +105,8 @@ class Spider(Spider):
             if not detail:detail=root_text('.content').text()[:200]
         article_id = self._extract_article_id(url)
         tracks = {}
-        if root_content:
-            for i, player in enumerate(root_content('.dplayer').items(), 1):
+        if root_text:
+            for i, player in enumerate(root_text('.dplayer').items(), 1):
                 try:
                     config = json.loads(player.attr('config') or player.attr('data-config') or '{}')
                     video = config.get('video') or {}
@@ -155,7 +153,7 @@ class Spider(Spider):
             rsp = self.fetch(url)
             if not rsp or not rsp.content:
                 return []
-            return self._parse_items(pq(rsp.content))
+            return self._parse_items(pq(rsp.content.decode('utf-8', 'replace')))
         except (requests.RequestException, ValueError):
             return []
     def fetch(self,url,params=None,cookies=None,headers=None,timeout=5,verify=True,stream=False,allow_redirects=True):

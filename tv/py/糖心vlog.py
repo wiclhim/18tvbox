@@ -269,7 +269,7 @@ class Spider(BaseSpider):
             if resp.status_code != 200:
                 time.sleep(1 + attempt)
                 continue
-            return resp.text or ""
+            return resp.content.decode("utf-8", "replace")
         return ""
 
     def _fetch_json(self, url):

@@ -1,7 +1,7 @@
 #!/usr/bin/python
 # -*- coding: utf-8 -*-
 import base64, html, json, re
-from urllib.parse import quote, unquote
+from urllib.parse import quote, unquote, urlsplit
 import requests
 from lxml import etree
 try:
@@ -17,6 +17,7 @@ class Spider(BaseSpider):
     def getName(self): return "黑料不打烊"
     def init(self, extend=""):
         self.host = "https://hl365.com"
+        self._pages = {}
         self.headers = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Safari/537.36", "Referer": self.host + "/", "Accept-Language": "zh-CN,zh;q=0.9"}
         self.categories = [{"type_id": "/", "type_name": "首頁"}, {"type_id": "/category/24hcg/", "type_name": "今日看料"}, {"type_id": "/category/rgtj/", "type_name": "熱門吃瓜"}, {"type_id": "/category/mrrg/", "type_name": "每日熱瓜"}, {"type_id": "/category/hlda/", "type_name": "黑料大事"}, {"type_id": "/category/whhl/", "type_name": "網紅吃瓜"}, {"type_id": "/category/mxbg/", "type_name": "明星吃瓜"}, {"type_id": "/category/fcns/", "type_name": "反差女神"}, {"type_id": "/category/xyrg/", "type_name": "學院熱瓜"}, {"type_id": "/category/mrds/", "type_name": "每日大賽"}, {"type_id": "/category/swdj/", "type_name": "AI短劇"}, {"type_id": "/category/lydt/", "type_name": "擼友看片"}, {"type_id": "/category/avjs/", "type_name": "AV解說"}, {"type_id": "/category/mrst/", "type_name": "禁播動漫"}, {"type_id": "/category/pmv/", "type_name": "PMV混剪"}]
     def _get(self, url):
@@ -114,9 +115,9 @@ class Spider(BaseSpider):
         return nodes[0] if nodes else tree
     def _parse_videos(self, node):
         videos, seen = [], set()
-        for d in node.xpath('.//div[contains(@class,"dplayer") and @data-config]'):
+        for d in node.xpath('.//div[contains(@class,"dplayer") and (@data-config or @config)]'):
             title = self._clean(d.get("data-video_title") or f"視頻{len(videos)+1}")
-            conf = html.unescape(d.get("data-config") or "")
+            conf = html.unescape(d.get("data-config") or d.get("config") or "")
             url = ""
             try: url = ((json.loads(conf).get("video") or {}).get("url") or "").replace("\\/", "/")
             except Exception:
@@ -155,6 +156,11 @@ class Spider(BaseSpider):
             text = self._clean(" ".join(node.xpath('.//p[not(ancestor::*[contains(@class,"article-ads-btn")])]/text()')))[:800]
             names, plays = [], []
             if videos:
+                # 播放時使用對應文章作為來源，重新讀取該段影片的時效網址。
+                for index, (_, stream) in enumerate(videos):
+                    self._pages[stream] = (url, index)
+                while len(self._pages) > 200:
+                    self._pages.pop(next(iter(self._pages)))
                 names.append("視頻")
                 plays.append("#".join(f"{t}${u}" for t, u in videos))
             if imgs:
@@ -173,4 +179,13 @@ class Spider(BaseSpider):
             return {"parse": 0, "url": "pics://" + "&&".join(self._pic_url(u) for u in id[7:].split("&&") if u), "header": self.headers}
         if id.startswith("text://"): return {"parse": 0, "url": id, "header": self.headers}
         url = self._fix(id)
-        return {"parse": 0 if any(x in url.lower() for x in [".m3u8", ".mp4", ".flv"]) else 1, "url": url, "header": self.headers}
+        headers = self.headers.copy()
+        if url in self._pages:
+            page, index = self._pages[url]
+            headers['Referer'] = page
+            tree = etree.HTML(self._get(page) or '')
+            if tree is not None:
+                fresh = self._parse_videos(self._content_node(tree))
+                if index < len(fresh) and urlsplit(fresh[index][1]).path == urlsplit(url).path:
+                    url = fresh[index][1]
+        return {"parse": 0 if any(x in url.lower() for x in [".m3u8", ".mp4", ".flv"]) else 1, "url": url, "header": headers}

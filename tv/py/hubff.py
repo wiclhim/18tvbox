@@ -109,12 +109,14 @@ class Spider(BaseSpider):
         play_url = ""
         em = re.search(r'<iframe[^>]*src="([^"]*embed\.php[^"]*)"', html)
         if em:
-            embed = self._fetch(self._abs_url(
-                em.group(1).replace("&amp;", "&")))
+            embed_url = self._abs_url(em.group(1).replace("&amp;", "&"))
+            embed = self._fetch(embed_url)
             if embed:
                 sm = re.search(r'source:\s*"([^"]+\.m3u8[^"]*)"', embed)
                 if sm:
-                    play_url = sm.group(1)
+                    play_url = sm.group(1).replace("&amp;", "&")
+                elif embed_url.startswith(self.SITE + "/embed/"):
+                    play_url = embed_url
         if not play_url:
             return {"list": [], "parse": 0, "jx": 0}
         return {"list": [{
@@ -131,7 +133,7 @@ class Spider(BaseSpider):
         url = str(id or "")
         if not url:
             return {"parse": 0, "playUrl": "", "url": ""}
-        return {"parse": 0, "playUrl": "", "url": url,
+        return {"parse": 1 if url.startswith(self.SITE + "/embed/") else 0, "playUrl": "", "url": url,
                 "header": {"User-Agent": self.HEADERS["User-Agent"],
                            "Referer": self.SITE + "/"}}
 

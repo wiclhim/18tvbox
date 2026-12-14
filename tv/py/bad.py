@@ -37,12 +37,13 @@ class Spider(Spider):
         try:
             result = {}
             classes = [
-                {"type_name": "全部", "type_id": ""},
+                {"type_name": "全部", "type_id": "all"},
                 {"type_name": "短視頻", "type_id": "/tag/porn"},
                 {"type_name": "長視頻", "type_id": "/tag/long-porn"},
                 {"type_name": "動漫", "type_id": "/dm"}
             ]
             result['class'] = classes
+            result['list'] = self.homeVideoContent()['list']
 
             if filter:
                 result['filters'] = {
@@ -65,20 +66,14 @@ class Spider(Spider):
 
     # 2. 首頁推薦數據
     def homeVideoContent(self):
-        try:
-            url = f"{self.HOST}/search/q-%E5%AD%A6%E7%94%9F"
-            rsp = self.fetch(url, headers=self.getHeader())
-            if not rsp or not rsp.text:
-                return {'list': []}
-            return {'list': self._parse_list(rsp.text)}
-        except Exception:
-            return {'list': []}
+        return {'list': self.categoryContent('all', '1', False, {}).get('list', [])}
 
-    # 3. 分類數據
     def categoryContent(self, tid, pg, filter, extend):
         try:
             extend = extend or {}
             cateId = extend.get("cateId", tid) or ""
+            if cateId == "all":
+                cateId = ""
             by = extend.get("by", "") or ""
             pg_str = str(pg) if pg else "1"
             

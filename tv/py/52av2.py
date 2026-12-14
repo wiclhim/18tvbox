@@ -166,7 +166,9 @@ class Spider(BaseSpider):
                 if not pic and poster:
                     pic = poster
             if streams:
-                play_url = "#".join("播放$%s" % s for s in streams)
+                # 優先列出站方提供的 MP4，保留其餘格式供播放器選用。
+                streams.sort(key=lambda u: not u.split("?", 1)[0].lower().endswith(".mp4"))
+                play_url = "#".join("影片%d$%s" % (i, u) for i, u in enumerate(streams, 1))
         else:
             # 論壇帖子：只有圖片附件，沒有可播影片
             img = root.xpath("//img[contains(@src,'mod=image')]/@src")
