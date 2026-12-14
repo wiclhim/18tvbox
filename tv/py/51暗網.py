@@ -1,5 +1,6 @@
 import json
 import re
+from html import unescape
 import sys
 import hashlib
 from base64 import b64decode, b64encode
@@ -247,6 +248,22 @@ class Spider(BaseSpider):
         url = self.proxy(id) if '.m3u8' in id else id
         return {'parse': parse, 'url': url, 'header': self.headers}
 
+    def _pic_proxy(self):
+        base = self.getProxyUrl()
+        if 'siteKey=' not in base:
+            base += ('&' if '?' in base else '?') + 'siteKey=' + quote('51暗网', safe='')
+        return base
+
+    @staticmethod
+    def _image_response(data):
+        if not data:
+            return [502, 'text/plain', b'Empty cover']
+        for signature, mime in ((b'\xff\xd8\xff', 'image/jpeg'), (b'\x89PNG', 'image/png'),
+                                (b'GIF8', 'image/gif'), (b'RIFF', 'image/webp')):
+            if data.startswith(signature) and (signature != b'RIFF' or data[8:12] == b'WEBP'):
+                return [200, mime, data]
+        return [502, 'text/plain', b'Invalid cover']
+
     def localProxy(self, param):
         try:
             type_ = param.get('type')
@@ -254,13 +271,14 @@ class Spider(BaseSpider):
             if type_ == 'cache':
                 key = param.get('key')
                 if content := img_cache.get(key):
-                    return [200, 'image/jpeg', content]
+                    return self._image_response(content)
                 return [404, 'text/plain', b'Expired']
             elif type_ == 'img':
                 real_url = self.d64(url) if not url.startswith('http') else url
                 res = requests.get(real_url, headers=self.headers, proxies=self.proxies, timeout=10)
+                res.raise_for_status()
                 content = self.aesimg(res.content)
-                return [200, 'image/jpeg', content]
+                return self._image_response(content)
             elif type_ == 'm3u8':
                 return self.m3Proxy(url)
             else:
@@ -314,7 +332,7 @@ class Spider(BaseSpider):
         for k, v in keys:
             try:
                 dec = unpad(AES.new(k, AES.MODE_CBC, v).decrypt(data), 16)
-                if dec.startswith(b'\xff\xd8') or dec.startswith(b'\x89PNG'): return dec
+                if dec.startswith((b'\xff\xd8', b'\x89PNG', b'GIF8', b'RIFF')): return dec
             except: pass
             try:
                 dec = unpad(AES.new(k, AES.MODE_ECB).decrypt(data), 16)
@@ -361,11 +379,16 @@ class Spider(BaseSpider):
         return videos
 
     def getimg(self, text, elem=None, html_content=None):
-        if m := re.search(r"loadBannerDirect\('([^']+)'", text or ''):
-            return self._proc_url(m.group(1))
-        
         if html_content is None and elem is not None:
-             html_content = elem.outer_html() if hasattr(elem, 'outer_html') else str(elem)
+            html_content = elem.outer_html() if hasattr(elem, 'outer_html') else str(elem)
+        # 先取卡片指定的封面，略過站台圖示與延遲載入的預設圖。
+        source = unescape((text or '') + '\n' + (html_content or '')).replace('\\/', '/')
+        for pattern in (r'(?:[a-z]-(?:bg|image)-loader-url|data-original|data-src)\s*=\s*["\x27]([^"\x27]+)',
+                        r'loadBannerDirect\s*\(\s*["\x27]([^"\x27]+)'):
+            match = re.search(pattern, source, re.I)
+            if match:
+                return self._proc_url(match.group(1))
+
         if not html_content: return ''
 
         html_content = html_content.replace('&quot;', '"').replace('&apos;', "'").replace('&amp;', '&')
@@ -394,11 +417,10 @@ class Spider(BaseSpider):
                     raw = self.aesimg(raw)
                 key = hashlib.md5(raw).hexdigest()
                 img_cache[key] = raw
-                return f"{self.getProxyUrl()}&type=cache&key={key}"
+                return f"{self._pic_proxy()}&type=cache&key={key}"
             except: return ""
-        if not url.startswith('http'):
-            url = f"{self.host}{url}" if url.startswith('/') else f"{self.host}/{url}"
-        return f"{self.getProxyUrl()}&url={self.e64(url)}&type=img"
+        url = urljoin(self.host + '/', url)
+        return f"{self._pic_proxy()}&url={quote(self.e64(url), safe='')}&type=img"
 
     def getpq(self, data):
         try: return pq(data)

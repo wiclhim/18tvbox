@@ -53,7 +53,7 @@ class Spider(BaseSpile):
             url = "https:" + url
         elif url.startswith("/"):
             url = self.image_host + url
-        return f"{url}@User-Agent={self.headers['User-Agent']}@Referer={self.host}/"
+        return url + '#User-Agent$' + self.headers['User-Agent'] + '#Referer$' + self.headers['Referer']
 
     def parse(self, el):
         """解析卡片"""

@@ -97,7 +97,7 @@ class Spider(Spider):
             videos.append({
                 "vod_id": href.rstrip('/').split('/')[-1],
                 "vod_name": text,
-                "vod_pic": f"{self.getProxyUrl()}&type=img&url={quote(img_src)}",
+                "vod_pic": f"{self._pic_proxy()}&type=img&url={quote(img_src)}",
                 "vod_remarks": duration
             })
         pager = rsp('ul.pager.dx-pager')
@@ -125,7 +125,7 @@ class Spider(Spider):
         vod = {
             "vod_id": array[0],
             "vod_name": self._t(rsp('h1.dx-title').text()),
-            "vod_pic": f"{self.getProxyUrl()}&type=img&url={quote(pic)}",
+            "vod_pic": f"{self._pic_proxy()}&type=img&url={quote(pic)}",
             'vod_play_from': '搜同社區',
             'vod_play_url': f"正片${play_id}"
         }
@@ -143,7 +143,7 @@ class Spider(Spider):
             videos.append({
                 "vod_id": href.rstrip('/').split('/')[-1],
                 "vod_name": text,
-                "vod_pic": f"{self.getProxyUrl()}&type=img&url={quote(img_src)}",
+                "vod_pic": f"{self._pic_proxy()}&type=img&url={quote(img_src)}",
                 "vod_remarks": duration
             })
         pager = rsp('ul.pager.dx-pager')
@@ -204,10 +204,26 @@ class Spider(Spider):
             "header": self.headers
         }
 
+    def _pic_proxy(self):
+        base = self.getProxyUrl()
+        if 'siteKey=' not in base:
+            base += ('&' if '?' in base else '?') + 'siteKey=' + quote('py_stgay.py/嗷', safe='')
+        return base
+
+    @staticmethod
+    def _image_response(data):
+        if not data:
+            return [502, 'text/plain', b'Empty cover']
+        for signature, mime in ((b'\xff\xd8\xff', 'image/jpeg'), (b'\x89PNG', 'image/png'),
+                                (b'GIF8', 'image/gif'), (b'RIFF', 'image/webp')):
+            if data.startswith(signature) and (signature != b'RIFF' or data[8:12] == b'WEBP'):
+                return [200, mime, data]
+        return [502, 'text/plain', b'Invalid cover']
+
     def localProxy(self, param):
         if param['type'] == 'img':
             content = self.decrypt_img(unquote(param['url']))
-            return [200, "application/octet-stream", content]
+            return self._image_response(content)
 
     def getpq(self, path):
         try:

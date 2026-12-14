@@ -216,7 +216,7 @@ class Spider(BaseSpider):
                     break
             if not title:
                 continue
-            pm = re.search(r'''<img[^>]*(?:large_image|src)=["']([^"']+)["']''',
+            pm = re.search(r'''<img[^>]*?\s(?:large_image|src)=["']([^"']+)["']''',
                            chunk)
             if pm:
                 pic = pm.group(1)

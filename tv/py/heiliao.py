@@ -76,7 +76,7 @@ class Spider(BaseSpider):
             abs_url = f'{self.host}{pic}'
         else:
             abs_url = f'{self.host}/{pic}'
-        return f"{self.getProxyUrl()}&url={quote(abs_url, safe='')}"
+        return f"{self._pic_proxy()}&url={quote(abs_url, safe='')}"
 
     def _parse_list(self, html):
         items = []
@@ -273,6 +273,12 @@ class Spider(BaseSpider):
             return dec
         except:
             return data
+
+    def _pic_proxy(self):
+        base = self.getProxyUrl()
+        if 'siteKey=' not in base:
+            base += ('&' if '?' in base else '?') + 'siteKey=' + quote('黑料网heiliao.py/', safe='')
+        return base
 
     def localProxy(self, param):
         try:

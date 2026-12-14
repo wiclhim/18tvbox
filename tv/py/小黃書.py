@@ -101,6 +101,13 @@ class Spider(BaseSpider):
         self.session = requests.Session()
         self.session.headers.update(self.HEADERS)
 
+    def _cover(self, url):
+        if not url or not url.startswith(('https://', 'http://')):
+            return url or ''
+        headers = self.HEADERS
+        referer = headers.get('Referer') or headers.get('referer', '')
+        return url + '#User-Agent$' + headers['User-Agent'] + '#Referer$' + referer
+
     def init(self, extend="{}"):
         return None
 
@@ -176,7 +183,7 @@ class Spider(BaseSpider):
         return {"list": [{
             "vod_id": url,
             "vod_name": title,
-            "vod_pic": pic,
+            "vod_pic": self._cover(pic),
             "vod_content": desc,
             "vod_play_from": "小黃書",
             "vod_play_url": play_url,
@@ -241,7 +248,7 @@ class Spider(BaseSpider):
             videos.append({
                 "vod_id": self.SITE + href if href.startswith("/") else href,
                 "vod_name": title or "小黃書",
-                "vod_pic": pic,
+                "vod_pic": self._cover(pic),
                 "vod_remarks": remarks,
             })
         return videos

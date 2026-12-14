@@ -187,7 +187,9 @@ class Spider(BaseSpider):
             if not title or not href:
                 continue
             pic = ""
-            im = re.search(r'<img[^>]*(?:data-src|src)="([^"]+)"', chunk)
+            im = (re.search(r'<img[^>]*\sdata-src="([^"]+)"', chunk)
+                  or re.search(r'\sdata-main-thumb="([^"]+)"', chunk)
+                  or re.search(r'<img[^>]*\ssrc="([^"]+)"', chunk))
             if im:
                 pic = im.group(1)
             remarks = []

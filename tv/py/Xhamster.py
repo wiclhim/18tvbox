@@ -63,7 +63,7 @@ class Spider(Spider):
 
     def homeVideoContent(self):
         data = self.getpq()
-        return {'list': self.getlist(data(".thumb-list--sidebar .thumb-list__item"))}
+        return {'list': self.getlist(data)}
 
     def categoryContent(self, tid, pg, filter, extend):
         vdata = []
@@ -75,7 +75,7 @@ class Spider(Spider):
         if tid in ['/4k', '/newest', '/best'] or 'two_click_' in tid:
             if 'two_click_' in tid: tid = tid.split('click_')[-1]
             data = self.getpq(f'{tid}{extend.get("type","")}/{pg}')
-            vdata = self.getlist(data(".thumb-list--sidebar .thumb-list__item"))
+            vdata = self.getlist(data)
         elif tid == '/channels':
             data = self.getpq(f'{tid}/{pg}')
             jsdata = self.getjsdata(data)
@@ -154,7 +154,7 @@ class Spider(Spider):
 
     def searchContent(self, key, quick, pg="1"):
         data = self.getpq(f'/search/{key}?page={pg}')
-        return {'list': self.getlist(data(".thumb-list--sidebar .thumb-list__item")), 'page': pg}
+        return {'list': self.getlist(data), 'page': pg}
 
     def playerContent(self, flag, id, vipFlags):
         p,url=1,id
@@ -199,12 +199,33 @@ class Spider(Spider):
             return ""
 
     def getlist(self, data):
+        # 延遲載入的卡片只有影片 ID，從同頁 JSON 補齊標題和封面。
+        metadata = {}
+        try:
+            state = self.getjsdata(data)
+            layout = state.get('layoutPage') or {}
+            listing = (state.get('searchResult') or layout.get('videoListProps')
+                       or layout.get('trendingVideoListProps') or {})
+            groups = [listing] + [item.get('props') or {} for item in listing.get('additionalItems') or []]
+            for group in groups:
+                for video in group.get('videoThumbProps') or []:
+                    if video.get('id') is not None:
+                        metadata[str(video['id'])] = video
+        except (AttributeError, TypeError, ValueError, IndexError):
+            pass
+
         vlist = []
-        for i in data.items():
+        for i in data(".thumb-list--sidebar .thumb-list__item").items():
+            video = metadata.get(i.attr('data-video-id'), {})
+            link = i('.role-pop').attr('href') or video.get('pageURL')
+            if not link and not i.attr('data-video-id'):
+                continue
             vlist.append({
-                'vod_id': i('.role-pop').attr('href'),
-                'vod_name': i('.video-thumb-info a').text(),
-                'vod_pic': i('.role-pop img').attr('src'),
+                'vod_id': link,
+                'vod_name': i('.video-thumb-info a').text() or video.get('title', ''),
+                'vod_pic': (video.get('thumbURL') or video.get('imageURL')
+                            or i('img[data-role="thumb-preview-img"]').attr('src')
+                            or i('.role-pop img').attr('src') or i('img').attr('src')),
                 'vod_year': i('.video-thumb-info .video-thumb-views').text().split(' ')[0],
                 'vod_remarks': i('.role-pop div[data-role="video-duration"]').text(),
                 'style': {'ratio': 1.33, 'type': 'rect'}

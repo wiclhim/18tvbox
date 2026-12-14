@@ -26,6 +26,13 @@ class Spider(BaseSpider):
         self.session.headers.update(self.HEADERS)
         self._class_cache = None
 
+    def _cover(self, url):
+        if not url or not url.startswith(('https://', 'http://')):
+            return url or ''
+        headers = self.HEADERS
+        referer = headers.get('Referer') or headers.get('referer', '')
+        return url + '#User-Agent$' + headers['User-Agent'] + '#Referer$' + referer
+
     def init(self, extend="{}"):
         return None
 
@@ -58,7 +65,7 @@ class Spider(BaseSpider):
         remarks = self._clean(" ".join(re.findall(r'<h6[^>]*>(.*?)</h6>', html, re.S)[:3]))
         content = self._clean(self._match(html, r'<div[^>]+class=["\'][^"\']*(?:description|info|text)[^"\']*["\'][^>]*>(.*?)</div>') or remarks or name)
         m3u8 = self._m3u8(html)
-        result["list"].append({"vod_id": url, "vod_name": name, "vod_pic": urllib.parse.urljoin(self.BASE_URL, pic), "type_name": tags, "vod_year": "", "vod_area": "", "vod_remarks": remarks, "vod_actor": tags, "vod_director": "", "vod_content": content, "vod_play_from": "Jable", "vod_play_url": "正片$" + (m3u8 or url)})
+        result["list"].append({"vod_id": url, "vod_name": name, "vod_pic": self._cover(urllib.parse.urljoin(self.BASE_URL, pic)) if pic else "", "type_name": tags, "vod_year": "", "vod_area": "", "vod_remarks": remarks, "vod_actor": tags, "vod_director": "", "vod_content": content, "vod_play_from": "Jable", "vod_play_url": "正片$" + (m3u8 or url)})
         return result
 
     def searchContent(self, key, quick, pg="1"):
@@ -112,7 +119,7 @@ class Spider(BaseSpider):
             full = self._fix_url(urllib.parse.urljoin(self.BASE_URL, href))
             if full not in seen and name and not re.fullmatch(r'\d{1,2}:\d{2}(?::\d{2})?', name):
                 seen.add(full)
-                data.append({"vod_id": full, "vod_name": name, "vod_pic": urllib.parse.urljoin(self.BASE_URL, pic), "vod_remarks": remarks})
+                data.append({"vod_id": full, "vod_name": name, "vod_pic": self._cover(urllib.parse.urljoin(self.BASE_URL, pic)) if pic else "", "vod_remarks": remarks})
         return data
 
     def _get(self, url, headers=None):

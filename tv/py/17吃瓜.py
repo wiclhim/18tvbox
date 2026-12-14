@@ -195,11 +195,13 @@ class Spider(BaseSpider):
             if any(w in title for w in self.AD_WORDS):
                 continue
             pic = ""
-            im = re.search(r"data-original=\"([^\"]+)\"", chunk)
+            im = re.search(r'loadBannerDirect\s*\(\s*["\x27]([^"\x27]+)', chunk.replace('\\/', '/'))
+            if not im:
+                im = re.search(r"data-original=\"([^\"]+)\"", chunk)
             if not im:
                 im = re.search(r'<img[^>]*(?:data-src|src)="([^"]+)"', chunk)
             if im:
-                pic = im.group(1)
+                pic = self._abs_url(im.group(1))
             items.append({
                 "vod_id": href,
                 "vod_name": title,

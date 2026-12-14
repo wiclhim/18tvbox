@@ -488,6 +488,12 @@ class Spider(Spider):
         print(f"播放請求: parse={p}, url={url}")
         return {'parse': p, 'url': url, 'header': self.headers}
 
+    def _pic_proxy(self):
+        base = self.getProxyUrl()
+        if 'siteKey=' not in base:
+            base += ('&' if '?' in base else '?') + 'siteKey=' + quote('今日看料.py/嗷', safe='')
+        return base
+
     def localProxy(self, param):
         try:
             if param.get('type') == 'img':
@@ -668,7 +674,7 @@ class Spider(Spider):
                         url = f"{self.host}{url}"
                     else:
                         url = f"{self.host}/{url}"
-                return f"{self.getProxyUrl()}&url={self.e64(url)}&type=img"
+                return f"{self._pic_proxy()}&url={quote(self.e64(url), safe='')}&type=img"
         
         # 方式2: 從背景圖片中提取
         bg_elem = article_elem.find('.blog-background')
@@ -683,7 +689,7 @@ class Spider(Spider):
                             img_url = f"{self.host}{img_url}"
                         else:
                             img_url = f"{self.host}/{img_url}"
-                    return f"{self.getProxyUrl()}&url={self.e64(img_url)}&type=img"
+                    return f"{self._pic_proxy()}&url={quote(self.e64(img_url), safe='')}&type=img"
         
         # 方式3: 從圖片標籤中提取
         img_elem = article_elem.find('img')
@@ -695,7 +701,7 @@ class Spider(Spider):
                         data_src = f"{self.host}{data_src}"
                     else:
                         data_src = f"{self.host}/{data_src}"
-                return f"{self.getProxyUrl()}&url={self.e64(data_src)}&type=img"
+                return f"{self._pic_proxy()}&url={quote(self.e64(data_src), safe='')}&type=img"
             
             src = img_elem.attr('src')
             if src:
@@ -704,7 +710,7 @@ class Spider(Spider):
                         src = f"{self.host}{src}"
                     else:
                         src = f"{self.host}/{src}"
-                return f"{self.getProxyUrl()}&url={self.e64(src)}&type=img"
+                return f"{self._pic_proxy()}&url={quote(self.e64(src), safe='')}&type=img"
         
         return ''
 

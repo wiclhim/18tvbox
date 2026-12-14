@@ -3,6 +3,7 @@
 import sys
 import json
 import requests
+from urllib.parse import quote, urlsplit
 from bs4 import BeautifulSoup
 import re
 from urllib.parse import urljoin
@@ -124,6 +125,10 @@ class Spider(Spider):
                             pic = None
                         print(f"[DEBUG] 項 {i} 圖片: {pic}, 屬性={img.attrs if img else '無img'}")
 
+                banner = re.search(r'loadBannerDirect\s*\(\s*["\x27]([^"\x27]+)', str(vod).replace('\\/', '/'))
+                if banner:
+                    pic = urljoin(xurl, banner.group(1))
+
                 # 簡介
                 desc_match = re.search(r'og:description" content="(.+?)"', html)
                 description = desc_match.group(1) if desc_match else ""
@@ -132,7 +137,7 @@ class Spider(Spider):
                     video = {
                         "vod_id": id,
                         "vod_name": name[:100],
-                        "vod_pic": pic,
+                        "vod_pic": self._cover(pic),
                         "vod_remarks": remarks,
                         "vod_content": description
                     }
@@ -239,7 +244,49 @@ class Spider(Spider):
         videos = self.extract_content(html, url)
         return {'list': videos, 'page': page, 'pagecount': 9999, 'limit': 90, 'total': 999999}
 
+    def _pic_proxy(self):
+        base = self.getProxyUrl()
+        if 'siteKey=' not in base:
+            base += ('&' if '?' in base else '?') + 'siteKey=' + quote('91吃瓜', safe='')
+        return base
+
+    @staticmethod
+    def _image_response(data):
+        if not data:
+            return [502, 'text/plain', b'Empty cover']
+        for signature, mime in ((b'\xff\xd8\xff', 'image/jpeg'), (b'\x89PNG', 'image/png'),
+                                (b'GIF8', 'image/gif'), (b'RIFF', 'image/webp')):
+            if data.startswith(signature) and (signature != b'RIFF' or data[8:12] == b'WEBP'):
+                return [200, mime, data]
+        return [502, 'text/plain', b'Invalid cover']
+
+    _COVER_HOSTS = ('pic.hfdqcn.cn', 'pic.biacea.cn')
+
+    def _cover(self, url):
+        if not url or urlsplit(url).hostname not in self._COVER_HOSTS:
+            return url or ''
+        return self._pic_proxy() + '&type=cover&url=' + quote(url, safe='')
+
+    def _load_cover(self, url):
+        try:
+            target = urlsplit(url)
+            if target.scheme != 'https' or target.netloc not in self._COVER_HOSTS:
+                return [400, 'text/plain', b'Invalid URL']
+            res = requests.get(url, headers=headerx, timeout=10, allow_redirects=False)
+            res.raise_for_status()
+            data = res.content
+            if self._image_response(data)[0] != 200:
+                from Crypto.Cipher import AES
+                from Crypto.Util.Padding import unpad
+                cipher = AES.new(b'f5d965df75336270', AES.MODE_CBC, b'97b60394abc2fbe1')
+                data = unpad(cipher.decrypt(data), AES.block_size)
+            return self._image_response(data)
+        except (requests.RequestException, ValueError, ImportError):
+            return [502, 'text/plain', b'Cover unavailable']
+
     def localProxy(self, params):
+        if params.get('type') == 'cover':
+            return self._load_cover(params.get('url', ''))
         if params['type'] == "m3u8":
             return self.proxyM3u8(params)
         elif params['type'] == "media":

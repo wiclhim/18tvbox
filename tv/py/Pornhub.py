@@ -319,6 +319,15 @@ class Spider(Spider):
             print(f"請求失敗: , {str(e)}")
             return pq('')
 
+    def _cover(self, url):
+        if not url or not url.startswith(('https://', 'http://')):
+            return url or ''
+        headers = self.headers
+        referer = headers.get('Referer') or headers.get('referer', '')
+        return url + '#User-Agent$' + headers['User-Agent'] + '#Referer$' + referer
+
     def proxy(self, data, type='img'):
+        if type == 'img' and not self.proxies:
+            return self._cover(data)
         if data and len(self.proxies):return f"{self.getProxyUrl()}&url={self.e64(data)}&type={type}"
         else:return data

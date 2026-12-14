@@ -10,6 +10,13 @@ from base.spider import Spider
 
 
 class Spider(Spider):
+    def _cover(self, url):
+        if not url or not url.startswith(('https://', 'http://')):
+            return url or ''
+        headers = self.headers
+        referer = headers.get('Referer') or headers.get('referer', '')
+        return url + '#User-Agent$' + headers['User-Agent'] + '#Referer$' + referer
+
     def init(self, extend=""):
         self.headers['referer'] = f'{self.host}/'
         self.session = Session()
@@ -89,7 +96,7 @@ class Spider(Spider):
         vod = {
             'vod_id': vod_id,
             'vod_name': data('h1').text() or data('title').text().split(' - ')[0],
-            'vod_pic': self.getCover(data),
+            'vod_pic': self._cover(self.getCover(data)),
             'vod_content': data('.card-text').text() or '',
             'vod_director': '',
             'vod_actor': self.getActors(data),
@@ -123,7 +130,7 @@ class Spider(Spider):
             vlist.append({
                 'vod_id': link,
                 'vod_name': name.split(' - ')[0].strip(),
-                'vod_pic': self.getListPicture(item),
+                'vod_pic': self._cover(self.getListPicture(item)),
                 'vod_remarks': (item('.text-muted').text() or '').strip(),
                 'style': {'ratio': 1.5, 'type': 'rect'}
             })

@@ -169,8 +169,8 @@ class Spider(BaseSpider):
                 thumb.xpath(".//*[contains(@class,'video-title')]//text()")))
             if not title:
                 title = (a[0].get("title") or "").strip()
-            img = thumb.xpath(".//img[@data-original]/@data-original | "
-                              ".//img[@src]/@src")
+            img = (thumb.xpath(".//img/@data-original") or thumb.xpath(".//img/@data-src")
+                   or thumb.xpath(".//img/@src"))
             pic = img[0] if img else ""
             if pic.startswith("//"):
                 pic = "https:" + pic

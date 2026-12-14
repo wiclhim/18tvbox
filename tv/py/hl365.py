@@ -64,7 +64,7 @@ class Spider(BaseSpider):
         return r.content, mime
     def _pic_url(self, url):
         if hasattr(self, "getProxyUrl"):
-            base = self.getProxyUrl()
+            base = self._pic_proxy()
             sep = "" if base.endswith(("?", "&")) else "&" if "?" in base else "?"
             return base + sep + "type=img&url=" + quote(url, safe="")
         if url.startswith("data:"): return url
@@ -79,6 +79,12 @@ class Spider(BaseSpider):
             return [200, "image/" + mime, data]
         except Exception:
             return [404, "text/plain", ""]
+    def _pic_proxy(self):
+        base = self.getProxyUrl()
+        if 'siteKey=' not in base:
+            base += ('&' if '?' in base else '?') + 'siteKey=' + quote('黑料不打烊/py', safe='')
+        return base
+
     def localProxy(self, params): return self.proxy(params)
     def _page_url(self, tid, pg):
         pg = int(pg or 1)

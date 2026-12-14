@@ -70,7 +70,7 @@ class Spider(Spider):
         u = '' if img_node is None else (img_node.attr('z-image-loader-url') or img_node.attr('data-src') or img_node.attr('src') or '')
         enc=''if img_node is None else self._extract_img_from_onload(img_node)
         t=enc or u
-        return f"{self.getProxyUrl()}&url={self.e64(t)}&type=hlimg"if t and(enc or self._should_decrypt(t))else self._abs(t)
+        return f"{self._pic_proxy()}&url={quote(self.e64(t), safe='')}&type=hlimg"if t and(enc or self._should_decrypt(t))else self._abs(t)
     def _parse_items(self,root):
         vids=[]
         for sel in self.SELECTORS:
@@ -161,6 +161,12 @@ class Spider(Spider):
     def fetch(self,url,params=None,cookies=None,headers=None,timeout=5,verify=True,stream=False,allow_redirects=True):
         h=headers or self._headers()
         return super().fetch(url,params=params,cookies=cookies,headers=h,timeout=timeout,verify=verify,stream=stream,allow_redirects=allow_redirects)
+    def _pic_proxy(self):
+        base = self.getProxyUrl()
+        if 'siteKey=' not in base:
+            base += ('&' if '?' in base else '?') + 'siteKey=' + quote('黑料弹幕版', safe='')
+        return base
+
     def localProxy(self,param):
         try:
             xtype = param.get('type', '')

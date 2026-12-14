@@ -3,6 +3,7 @@
 import json
 import random
 import re
+from html import unescape
 import sys
 import threading
 import time
@@ -248,8 +249,7 @@ class Spider(Spider):
 
     def localProxy(self, param):
         if param.get('type') == 'img':
-            res=requests.get(param['url'], headers=self.headers, proxies=self.proxies, timeout=10)
-            return [200,res.headers.get('Content-Type'),self.aesimg(res.content)]
+            return self._load_pic(param.get('url', ''))
         elif param.get('type') == 'm3u8':return self.m3Proxy(param['url'])
         else:return self.tsProxy(param['url'])
 
@@ -342,7 +342,7 @@ class Spider(Spider):
                 videos.append({
                     'vod_id': f"{a}{'@folder' if l else ''}",
                     'vod_name': b.replace('\n', ' '),
-                    'vod_pic': self.getimg(k('script').text()),
+                    'vod_pic': self.getimg(k('script').text(), k.outer_html()),
                     'vod_remarks': c or '',
                     'vod_tag': 'folder' if l else '',
                     'style': {"type": "rect", "ratio": 1.33}
@@ -362,18 +362,58 @@ class Spider(Spider):
             videos.append({
                 'vod_id': p.eq(c)('a').attr('href'),
                 'vod_name': p.eq(c).text(),
-                'vod_pic': f"{self.getProxyUrl()}&url={p.eq(c+1)('img').attr('data-xkrkllgl')}&type=img",
+                'vod_pic': self._proc_url(p.eq(c+1)('img').attr('data-xkrkllgl')),
                 'vod_remarks':x.text()
                 })
         return videos
 
-    def getimg(self, text):
-        match = re.search(r"loadBannerDirect\('([^']+)'", text)
-        if match:
-            url = match.group(1)
-            return f"{self.getProxyUrl()}&url={url}&type=img"
-        else:
+    def _pic_proxy(self):
+        base = self.getProxyUrl()
+        if 'siteKey=' not in base:
+            base += ('&' if '?' in base else '?') + 'siteKey=' + quote('51吃瓜动态版.py/嗷', safe='')
+        return base
+
+    @staticmethod
+    def _image_response(data):
+        if not data:
+            return [502, 'text/plain', b'Empty cover']
+        for signature, mime in ((b'\xff\xd8\xff', 'image/jpeg'), (b'\x89PNG', 'image/png'),
+                                (b'GIF8', 'image/gif'), (b'RIFF', 'image/webp')):
+            if data.startswith(signature) and (signature != b'RIFF' or data[8:12] == b'WEBP'):
+                return [200, mime, data]
+        return [502, 'text/plain', b'Invalid cover']
+
+    def getimg(self, text, html_content=''):
+        # 先取卡片指定的封面，略過站台圖示與延遲載入的預設圖。
+        source = unescape((text or '') + '\n' + (html_content or '')).replace('\\/', '/')
+        for pattern in (r'(?:[a-z]-(?:bg|image)-loader-url|data-original|data-src)\s*=\s*["\x27]([^"\x27]+)',
+                        r'loadBannerDirect\s*\(\s*["\x27]([^"\x27]+)'):
+            match = re.search(pattern, source, re.I)
+            if match:
+                return self._proc_url(match.group(1))
+        return ''
+
+    def _proc_url(self, url):
+        if not url:
             return ''
+        full = urljoin(self.host + '/', url)
+        return self._pic_proxy() + '&type=img&url=' + quote(full, safe='')
+
+    def _load_pic(self, url):
+        try:
+            if not url.startswith(('http://', 'https://')):
+                url = self.d64(url)
+                match = re.search(r"loadBannerDirect\('([^']+)'", url)
+                if match:
+                    url = match.group(1)
+            res = requests.get(url, headers=self.headers, proxies=self.proxies, timeout=10)
+            res.raise_for_status()
+            data = res.content
+            if not data.startswith((b'\xff\xd8', b'\x89PNG', b'GIF8', b'RIFF')):
+                data = self.aesimg(data)
+            return self._image_response(data)
+        except (requests.RequestException, ValueError, TypeError):
+            return [502, 'text/plain', b'Cover unavailable']
 
     def aesimg(self, word):
         key = b'f5d965df75336270'
