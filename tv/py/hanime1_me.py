@@ -1,9 +1,10 @@
 # -*- coding: utf-8 -*-
-"""Hanime1 video listing with fresh quality-specific MP4 URLs."""
-from urllib.parse import quote, urljoin
+"""清單只保留影片編號，正片與畫質以原站播放器為準。"""
+import time
+from html.parser import HTMLParser
+from urllib.parse import parse_qs, quote, urljoin, urlsplit
 
 import requests
-from bs4 import BeautifulSoup
 
 try:
     from base.spider import Spider as BaseSpider
@@ -12,24 +13,123 @@ except ImportError:
         pass
 
 
+class _Cards(HTMLParser):
+    """逐張讀取卡片，避免不同影片的標題、縮圖相互錯配。"""
+
+    def __init__(self, origin):
+        super().__init__(convert_charrefs=True)
+        self.origin = origin
+        self.items = []
+        self.seen = set()
+        self.card = None
+        self.field = None
+
+    def _finish(self):
+        card = self.card
+        self.card = self.field = None
+        if not card or not card.get("vid") or card["vid"] in self.seen:
+            return
+        title = " ".join(card["title"].split()) or card.get("alt", "").strip()
+        if not title:
+            return
+        vid = card["vid"]
+        self.seen.add(vid)
+        self.items.append({"vod_id": vid, "vod_name": title,
+                           "vod_pic": card.get("pic", ""),
+                           "vod_remarks": card["duration"].strip()})
+
+    def handle_starttag(self, tag, attrs):
+        a = dict(attrs)
+        classes = (a.get("class") or "").split()
+        if "video-item-container" in classes:
+            self._finish()
+            self.card = {"title": "", "duration": ""}
+        if tag == "a" and "/watch" in (a.get("href") or ""):
+            target = urlsplit(a["href"])
+            if target.path.rstrip("/").endswith("/watch"):
+                vid = parse_qs(target.query).get("v", [""])[0]
+                if vid.isdigit():
+                    if self.card and self.card.get("vid") not in (None, vid):
+                        self._finish()
+                    if self.card is None:
+                        self.card = {"title": "", "duration": ""}
+                    self.card["vid"] = vid
+                    self.card["alt"] = a.get("title") or self.card.get("alt", "")
+        if self.card is None:
+            return
+        if tag == "img" and ("main-thumb" in classes or "pic" not in self.card):
+            src = a.get("data-src") or a.get("data-original") or a.get("src")
+            if src:
+                self.card["pic"] = urljoin(self.origin, src)
+            if a.get("alt"):
+                self.card["alt"] = a["alt"]
+        if "title" in classes or "home-rows-videos-title" in classes:
+            self.field = ("title", tag)
+        elif "duration" in classes:
+            self.field = ("duration", tag)
+
+    def handle_data(self, text):
+        if self.field and self.card:
+            self.card[self.field[0]] += text
+
+    def handle_endtag(self, tag):
+        if self.field and tag == self.field[1]:
+            self.field = None
+
+    def close(self):
+        super().close()
+        self._finish()
+
+
+class _Player(HTMLParser):
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.inside = False
+        self.sources = {}
+        self.meta = {}
+
+    def handle_starttag(self, tag, attrs):
+        a = dict(attrs)
+        if tag == "meta" and a.get("property") in ("og:title", "og:image"):
+            self.meta[a["property"]] = a.get("content") or ""
+        if tag == "video":
+            self.inside = a.get("id") == "player"
+        if self.inside and tag == "source":
+            size = a.get("size") or ""
+            src = a.get("src") or ""
+            url = urlsplit(src)
+            if (size.isdigit() and len(size) <= 4 and url.scheme in ("", "https")
+                    and url.path.lower().endswith(".mp4") and "/jmpres/" not in url.path):
+                self.sources[size] = src
+
+    def handle_endtag(self, tag):
+        if tag == "video":
+            self.inside = False
+
+
 class Spider(BaseSpider):
-    HOST = 'https://hanime1.me'
+    HOST = "https://hanime1.me"
+    INDEX = "https://hanime1.me"
+    NAME = "Hanime1"
     CATEGORIES = ('全部', '裡番', '泡麵番', 'Motion Anime',
                   '3D動畫', '同人作品', 'Cosplay')
 
-    def init(self, extend=''):
+    def init(self, extend=""):
         self.session = requests.Session()
         self.headers = {
-            'User-Agent': 'Mozilla/5.0 (Linux; Android 12) AppleWebKit/537.36 Chrome/124 Mobile Safari/537.36',
-            'Referer': self.HOST + '/',
+            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
+            "Accept-Encoding": "gzip, deflate",
+            "Accept-Language": "zh-TW,zh;q=0.9,en;q=0.7",
         }
-        self.session.headers.update(self.headers)
+        self.last_error = ""
+        self.last_page = None
+        self.last_player = None
 
     def getName(self):
-        return 'Hanime1'
+        return self.NAME
 
     def isVideoFormat(self, url):
-        return str(url or '').split('?', 1)[0].lower().endswith('.mp4')
+        return urlsplit(str(url or "")).path.lower().endswith(".mp4")
 
     def manualVideoCheck(self):
         return False
@@ -38,120 +138,115 @@ class Spider(BaseSpider):
         self.session.close()
 
     def _get(self, url):
-        for _ in range(2):
-            try:
-                response = self.session.get(url, timeout=15)
-                if response.status_code in (401, 403, 429):
-                    return None
-                if response.status_code == 200:
-                    text = response.content.decode('utf-8', 'replace')
-                    if 'cf-chl-' in text or '<title>Just a moment' in text:
-                        return None
-                    return text
-            except requests.RequestException:
-                pass
-        return ''
-
-    def _list(self, html):
-        soup = BeautifulSoup(html or '', 'html.parser')
-        out = []
-        seen = set()
-        for card in soup.select('.video-item-container'):
-            link = card.select_one('a.video-link[href*="/watch?v="]')
-            if not link:
-                continue
-            # 備援頁只提供清單，播放一律依影片編號重新取得原站來源。
-            vid = link['href'].split('/watch?v=', 1)[-1].split('&')[0]
-            if not vid.isdigit():
-                continue
-            url = self.HOST + '/watch?v=' + vid
-            if url in seen:
-                continue
-            title = card.select_one('.title')
-            image = card.select_one('img.main-thumb')
-            if not title:
-                continue
-            seen.add(url)
-            duration = card.select_one('.duration')
-            out.append({
-                'vod_id': url,
-                'vod_name': title.get_text(' ', strip=True),
-                'vod_pic': urljoin(self.HOST, image.get('src') or '') if image else '',
-                'vod_remarks': duration.get_text(' ', strip=True) if duration else '',
-            })
-        return out
+        host = urlsplit(url).netloc
+        headers = dict(self.headers, Referer="https://" + host + "/")
+        self.last_error = ""
+        try:
+            response = self.session.get(url, headers=headers, timeout=10)
+            if response.status_code != 200:
+                self.last_error = "HTTP " + str(response.status_code)
+                return ""
+            text = response.content.decode("utf-8", "replace")
+            if "<title>Just a moment" in text or "cf-chl-widget" in text:
+                self.last_error = "來源要求驗證"
+                return ""
+            return text
+        except requests.Timeout:
+            self.last_error = "連線逾時"
+        except requests.exceptions.SSLError:
+            self.last_error = "憑證驗證失敗"
+        except requests.ConnectionError:
+            self.last_error = "無法連線"
+        except requests.RequestException as exc:
+            self.last_error = type(exc).__name__
+        return ""
 
     def _listing(self, url):
-        for host in (self.HOST, 'https://www.hanime888.com'):
-            text = self._get(url.replace(self.HOST, host, 1))
-            if text is None:
-                return []
-            items = self._list(text)
-            if items:
-                return items
-        return []
+        now = time.monotonic()
+        if self.last_page and self.last_page[0] == url and now - self.last_page[1] < 40:
+            return self.last_page[2]
+        page = self._get(url)
+        parser = _Cards(self.INDEX)
+        if page:
+            parser.feed(page)
+            parser.close()
+        if parser.items:
+            # 相容此頻道原有的收藏與播放紀錄。
+            for item in parser.items:
+                item["vod_id"] = self.HOST + "/watch?v=" + item["vod_id"]
+            self.last_page = (url, time.monotonic(), parser.items)
+        elif "query=" not in url and parse_qs(urlsplit(url).query).get("page", ["1"])[0] == "1":
+            error = self.last_error or "頁面未提供影片清單"
+            return [{"vod_id": "status", "vod_name": self.NAME + " " + error,
+                     "vod_pic": "", "vod_remarks": "連線狀態"}]
+        return parser.items
 
     def homeContent(self, filter):
         return {'class': [{'type_id': name, 'type_name': name} for name in self.CATEGORIES],
                 'list': self.homeVideoContent()['list']}
 
     def homeVideoContent(self):
-        return {'list': self._listing(self.HOST + '/search?sort=最新上市')}
+        return {'list': self.categoryContent('全部', 1, False, {})['list']}
 
     def categoryContent(self, tid, pg, filter, extend):
         page = max(1, int(pg or 1))
-        term = '' if tid == '全部' else quote(str(tid or ''))
-        url = f'{self.HOST}/search?query={term}&sort=最新上市&page={page}'
+        term = ""
+        if tid and tid != "全部":
+            param = "query" if tid == "同人作品" else "genre"
+            term = param + "=" + quote("3DCG" if tid == "3D動畫" else str(tid)) + "&"
+        url = f'{self.INDEX}/search?{term}sort={quote("最新上市")}&page={page}'
         items = self._listing(url)
-        return {'list': items, 'page': page, 'pagecount': 9999 if items else page,
+        more = bool(items) and items[0]['vod_id'] != 'status'
+        return {'list': items, 'page': page, 'pagecount': page + int(more),
                 'limit': len(items) or 60, 'total': 0}
 
-    def searchContent(self, key, quick, pg='1'):
+    def searchContent(self, key, quick, pg='1', extend=None):
         page = max(1, int(pg or 1))
-        url = f'{self.HOST}/search?query={quote(str(key or ""))}&page={page}'
+        url = f'{self.INDEX}/search?query={quote(str(key or ""))}&page={page}'
         items = self._listing(url) if key else []
-        return {'list': items, 'page': page, 'pagecount': 9999 if items else page,
+        return {'list': items, 'page': page, 'pagecount': page + int(bool(items)),
                 'limit': len(items), 'total': 0}
 
-    def _sources(self, page_url):
-        prefix = self.HOST + '/watch?v='
-        if not page_url.startswith(prefix) or not page_url[len(prefix):].isdigit():
-            return None, {}
-        soup = BeautifulSoup(self._get(page_url) or '', 'html.parser')
-        sources = {}
-        for source in soup.select('#player source[src]'):
-            quality = source.get('size') or ''
-            media = source.get('src') or ''
-            if quality.isdigit() and self.isVideoFormat(media) and '/jmpres/' not in media:
-                sources[quality] = urljoin(page_url, media)
-        return soup, sources
+    def _player(self, vid):
+        if (self.last_player and self.last_player[0] == vid
+                and time.monotonic() - self.last_player[1] < 20):
+            return self.last_player[2]
+        data = _Player()
+        page = self._get(self.HOST + "/watch?v=" + vid)
+        if page:
+            data.feed(page)
+            data.close()
+            if data.sources:
+                self.last_player = (vid, time.monotonic(), data)
+        return data
 
     def detailContent(self, ids):
-        if not ids:
-            return {'list': []}
-        page_url = urljoin(self.HOST, str(ids[0]))
-        soup, sources = self._sources(page_url)
-        if not sources:
-            return {'list': []}
-        title = soup.select_one('meta[property="og:title"]') or soup.title
-        image = soup.select_one('meta[property="og:image"]')
-        episodes = [f'{q}P${page_url}|{q}' for q in sorted(sources, key=int, reverse=True)]
-        return {'list': [{
-            'vod_id': page_url,
-            'vod_name': (title.get('content') or title.get_text(' ', strip=True)) if title else '',
-            'vod_pic': image.get('content', '') if image else '',
-            'vod_play_from': 'Hanime1',
-            'vod_play_url': '#'.join(episodes),
+        value = str(ids[0]) if ids else ""
+        prefix = self.HOST + "/watch?v="
+        vid = value[len(prefix):] if value.startswith(prefix) else value
+        if not vid.isdigit():
+            return {"list": []}
+        data = self._player(vid)
+        if not data.sources:
+            return {"list": []}
+        levels = sorted(data.sources, key=lambda q: (q != "720", -int(q)))
+        episodes = [q + "P$" + vid + "@" + q for q in levels]
+        return {"list": [{
+            "vod_id": value, "vod_name": data.meta.get("og:title") or vid,
+            "vod_pic": data.meta.get("og:image", ""),
+            "vod_play_from": self.NAME, "vod_play_url": "#".join(episodes),
         }]}
 
     def playerContent(self, flag, id, vipFlags):
-        value = str(id or '')
-        if '|' not in value:
-            return {'parse': 0, 'url': ''}
-        page_url, quality = value.rsplit('|', 1)
-        _, sources = self._sources(page_url)
-        url = sources.get(quality, '')
-        if not url:
-            return {'parse': 0, 'url': ''}
-        return {'parse': 0, 'playUrl': '', 'url': url,
-                'header': {'User-Agent': self.headers['User-Agent'], 'Referer': page_url}}
+        value = str(id or "")
+        if value.startswith(self.HOST + "/watch?v="):
+            value = value[len(self.HOST + "/watch?v="):].replace("|", "@", 1)
+        vid, _, q = value.partition("@")
+        if not vid.isdigit() or not q.isdigit():
+            return {"parse": 0, "url": ""}
+        page = self.HOST + "/watch?v=" + vid
+        src = self._player(vid).sources.get(q)
+        if not src:
+            return {"parse": 0, "url": ""}
+        return {"parse": 0, "playUrl": "", "url": urljoin(page, src),
+                "header": {"User-Agent": self.headers["User-Agent"], "Referer": page}}
