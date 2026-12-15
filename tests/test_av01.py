@@ -3,7 +3,7 @@ import importlib.util
 import json
 from pathlib import Path
 import unittest
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 import requests
 
@@ -125,6 +125,36 @@ class AV01Test(unittest.TestCase):
         self.assertIn("403", info["vod_remarks"])
         self.assertFalse(info["vod_play_url"])
 
+    def test_shared_pause_keeps_the_actual_error_and_expires_on_time(self):
+        self.http.side_effect = [reply("denied", 403), reply(self.HOME)]
+        with patch.object(MODULE.time, "monotonic", return_value=100) as clock:
+            first = self.s.homeVideoContent()["list"][0]
+            self.assertIn("首頁存取受限（HTTP 403）", first["vod_name"])
+            clock.return_value = 159
+            self.s.homeVideoContent()
+            other = self.s.categoryContent("hottest", 1, False, {})["list"][0]
+            self.assertIn("首頁存取受限", other["vod_name"])
+            self.assertIn("已暫停連線", other["vod_name"])
+            self.assertNotIn("熱門存取受限", other["vod_name"])
+            self.assertEqual(self.s.detailContent([first["vod_id"]])["list"][0]["vod_name"], first["vod_name"])
+            self.assertEqual(self.s.detailContent([other["vod_id"]])["list"][0]["vod_content"], self.s.HOME)
+            self.assertEqual(self.http.call_count, 1)
+            clock.return_value = 160
+            self.assertEqual(self.s.homeVideoContent()["list"][0]["vod_id"], "/tw/video/12/ab-12")
+            self.assertEqual(self.http.call_count, 2)
+
+    def test_block_on_category_does_not_extend_home_pause(self):
+        self.http.side_effect = [reply("denied", 403), reply(self.HOME)]
+        with patch.object(MODULE.time, "monotonic", return_value=0) as clock:
+            self.s.categoryContent("latest", 1, False, {})
+            clock.return_value = 59
+            notice = self.s.homeContent(False)["list"][0]
+            self.assertIn("最新存取受限", notice["vod_name"])
+            self.assertEqual(self.http.call_count, 1)
+            clock.return_value = 61
+            self.assertEqual(len(self.s.homeContent(False)["list"]), 2)
+            self.assertEqual(self.http.call_count, 2)
+
     def test_history_and_validation(self):
         for value in ("https://example.net/tw/video/9/x", "/tw/video/12/%2e%2e",
                       "/tw/video/3/a%2fb", "file:///tw/video/2", "/tw/actress/45", "javascript:bad"):
@@ -137,7 +167,8 @@ class AV01Test(unittest.TestCase):
     def test_timeout_and_invalid_catalog(self):
         self.http.side_effect = [requests.Timeout(), reply("broken", mime="application/json")]
         self.assertIn("逾時", self.s.homeContent(False)["list"][0]["vod_name"])
-        self.assertEqual(self.s.categoryContent("latest", 1, False, {})["list"][0]["vod_id"], "status")
+        self.assertEqual(self.s.categoryContent("latest", 1, False, {})["list"][0]["vod_id"], "status:latest")
+        self.assertIn("逾時", self.s.detailContent(["status"])["list"][0]["vod_name"])
 
 
 if __name__ == "__main__":

@@ -61,7 +61,7 @@ class Spider(BaseSpider):
         self.home = None
         self.blocked = None
         self.last_detail = None
-        self.status = "請從分類重新載入"
+        self.notices = {}
 
     def getName(self):
         return "AV01"
@@ -111,10 +111,17 @@ class Spider(BaseSpider):
         # 清單沒有提供圖片欄位時，沿用站方依編號排列的標準縮圖路徑。
         return "https://static.av01.tv/media/videos/tmb/%s/1.jpg/format=jpeg/wlv=320" % vid
 
+    def _pause(self, url, reason):
+        pages = {self.HOME: "首頁", self.API + "search": "搜尋",
+                 self.API + "types/hottest": "熱門", self.API + "types/latest": "最新"}
+        message = pages.get(url, "影片頁") + reason
+        self.blocked = (time.monotonic() + 60, message)
+        return None, message
+
     def _request(self, url, params=None, body=None):
         """拒絕存取時停止，不改用其他來源。避免首頁多個回呼重複要求同一頁。"""
         if self.blocked and time.monotonic() < self.blocked[0]:
-            return None, self.blocked[1]
+            return None, self.blocked[1] + "，已暫停連線"
         api = url.startswith(self.API)
         accept = "application/json" if api else "text/html,application/xhtml+xml"
         try:
@@ -123,9 +130,7 @@ class Spider(BaseSpider):
                                       stream=True, timeout=(4, 8), allow_redirects=False) as response:
                 status = response.status_code
                 if status in (401, 403, 429):
-                    message = "原站限制存取（HTTP %d）" % status
-                    self.blocked = (time.monotonic() + 60, message)
-                    return None, message
+                    return self._pause(url, "存取受限（HTTP %d）" % status)
                 if status != 200:
                     return None, "原站回應 HTTP %d" % status
                 mime = response.headers.get("Content-Type", "").lower()
@@ -146,8 +151,7 @@ class Spider(BaseSpider):
         text = data.decode("utf-8-sig", "replace")
         if re.search(r"<title[^>]*>\s*(Just a moment|Attention Required|Access Denied)|"
                      r"cf-chl-widget|/cdn-cgi/challenge-platform/", text, re.I):
-            self.blocked = (time.monotonic() + 60, "原站要求驗證")
-            return None, "原站要求驗證"
+            return self._pause(url, "要求驗證")
         if api:
             try:
                 result = json.loads(text)
@@ -232,9 +236,10 @@ class Spider(BaseSpider):
             seen.add(vid)
         return items
 
-    def _notice(self, message):
-        self.status = message
-        return {"vod_id": "status", "vod_name": "AV01 " + message, "vod_pic": "",
+    def _notice(self, message, tid="home"):
+        key = "status" if tid == "home" else "status:" + tid
+        self.notices[key] = message
+        return {"vod_id": key, "vod_name": "AV01 " + message, "vod_pic": "",
                 "vod_remarks": "原站網址在簡介"}
 
     def _home(self):
@@ -246,7 +251,12 @@ class Spider(BaseSpider):
             self._remember(rows)
         else:
             rows = [self._notice(error or "首頁未提供影片清單")]
-        self.home = (time.monotonic() + (45 if not error else 10), rows)
+        # 暫停中的回呼不能把同一個錯誤重新快取到暫停期限以後。
+        now = time.monotonic()
+        expiry = now + (45 if not error else 10)
+        if error and self.blocked and now < self.blocked[0]:
+            expiry = self.blocked[0]
+        self.home = (expiry, rows)
         return rows
 
     def homeContent(self, filter):
@@ -271,7 +281,7 @@ class Spider(BaseSpider):
             return empty
         if error:
             if page == 1 and tid != "search":
-                empty["list"] = [self._notice(error)]
+                empty["list"] = [self._notice(error, tid)]
             return empty
         items = self._api_cards(data["videos"])
         self._remember(items)
@@ -294,8 +304,9 @@ class Spider(BaseSpider):
 
     def detailContent(self, ids):
         value = ids if isinstance(ids, str) else (ids[0] if ids else "")
-        if value == "status":
-            return {"list": [{"vod_id": value, "vod_name": self.getName() + " " + self.status,
+        if value in ("status", "status:hottest", "status:latest"):
+            message = self.notices.get(value, "請從分類重新載入")
+            return {"list": [{"vod_id": value, "vod_name": self.getName() + " " + message,
                               "vod_remarks": "長按簡介複製網址", "vod_content": self.HOME,
                               "vod_play_from": "", "vod_play_url": ""}]}
         path = self._video_path(value)
