@@ -1279,19 +1279,6 @@
 			}
 		},
 		{
-			"key": "csp_xbpq_91黑料网.json",
-			"name": "🔍91黑料網[py]",
-			"type": 3,
-			"api": "https://raw.githubusercontent.com/wiclhim/ihsun/87716cbb6f78bec505dfd8339917a09a16394abe/tv/py/91黑料網.py",
-			"searchable": 1,
-			"quickSearch": 1,
-			"filterable": 0,
-			"style": {
-				"type": "rect",
-				"ratio": 1.65
-			}
-		},
-		{
 			"key": "csp_xbpq_hubff",
 			"name": "🔍Hubff[py]",
 			"type": 3,
@@ -1375,19 +1362,6 @@
 		
 		
 		{
-			"key": "csp_XYQHiker_bongacams直播",
-			"name": "🔞BongaCams[直播][py]",
-			"type": 3,
-			"api": "https://raw.githubusercontent.com/wiclhim/ihsun/87716cbb6f78bec505dfd8339917a09a16394abe/tv/py/bongacams_live.py",
-			"searchable": 0,
-			"quickSearch": 0,
-			"filterable": 0,
-			"style": {
-				"type": "rect",
-				"ratio": 1.6
-			}
-		},
-		{
 			"key": "drpy_js_ss直播",
 			"name": "直播大全[直播][py]",
 			"type": 3,
@@ -1405,19 +1379,6 @@
 			"name": "強國AV[py]",
 			"type": 3,
 			"api": "https://fastly.jsdelivr.net/gh/wiclhim/ihsun@main/tv/py/強國av.py",
-			"searchable": 1,
-			"quickSearch": 1,
-			"filterable": 0,
-			"style": {
-				"type": "rect",
-				"ratio": 1.6
-			}
-		},
-		{
-			"key": "airav_io_py",
-			"name": "🔞AirAV[py]",
-			"type": 3,
-			"api": "https://raw.githubusercontent.com/wiclhim/ihsun/87716cbb6f78bec505dfd8339917a09a16394abe/tv/py/airav_io.py",
 			"searchable": 1,
 			"quickSearch": 1,
 			"filterable": 0,
