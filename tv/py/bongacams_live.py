@@ -1,9 +1,10 @@
 # -*- coding: utf-8 -*-
 """BongaCams public live rooms and their current HLS playlists."""
-from urllib.parse import urljoin
+import time
+from urllib.parse import quote, unquote, urljoin
 
 import requests
-from bs4 import BeautifulSoup
+from lxml import etree
 
 try:
     from base.spider import Spider as BaseSpider
@@ -17,6 +18,7 @@ class Spider(BaseSpider):
     CATEGORIES = (('all', '全部直播'), ('female', '女主播'), ('male', '男主播'))
 
     def init(self, extend=''):
+        self._recent_rooms = None
         self.session = requests.Session()
         self.headers = {
             'User-Agent': 'Mozilla/5.0 (Linux; Android 12) AppleWebKit/537.36 Chrome/124.0.0.0 Mobile Safari/537.36',
@@ -37,24 +39,30 @@ class Spider(BaseSpider):
         self.session.close()
 
     def _rooms(self):
+        # 同一次開啟頻道時，首頁、分類、詳情和播放共用同一批直播房間。
+        if self._recent_rooms and time.monotonic() - self._recent_rooms[0] < 20:
+            return self._recent_rooms[1]
         try:
-            response = self.session.get(self.HOST + '/', timeout=15)
+            response = self.session.get(self.HOST + '/', timeout=(4, 7))
             if response.status_code in (502, 503, 504):
-                response = self.session.get(self.HOST + '/', timeout=15)
+                response = self.session.get(self.HOST + '/', timeout=(4, 7))
             if response.status_code != 200:
                 return []
         except requests.RequestException:
             return []
-        soup = BeautifulSoup(response.content.decode('utf-8', 'replace'), 'html.parser')
+        root = etree.HTML(response.content.decode('utf-8', 'replace'))
+        if root is None:
+            return []
         rooms = []
         seen = set()
-        for link in soup.select('a[data-esid][data-chathost][href]'):
+        for link in root.xpath('//a[@data-esid and @data-chathost and @href]'):
             room_url = urljoin(self.HOST, link.get('href', ''))
             esid = link.get('data-esid', '').strip()
             chathost = link.get('data-chathost', '').strip()
-            image = link.select_one('img')
-            pic = (image.get('data-src') or image.get('src')) if image else ''
-            name = link.get('data-name', '').strip() or (image.get('alt', '').strip() if image else '') or chathost
+            images = link.xpath('.//img')
+            image = images[0] if images else {}
+            pic = image.get('data-original') or image.get('data-src') or image.get('src')
+            name = link.get('data-name', '').strip() or image.get('alt', '').strip() or chathost
             if not esid or not chathost or room_url in seen:
                 continue
             seen.add(room_url)
@@ -67,14 +75,19 @@ class Spider(BaseSpider):
                 'gender': link.get('data-gender', ''),
                 'quality': link.get('data-vq', ''),
             })
+        if rooms:
+            self._recent_rooms = (time.monotonic(), rooms)
         return rooms
 
     @staticmethod
     def _id(room):
-        return '|'.join((room['url'], room['esid'], room['chathost']))
+        # 房間網址已足以對應目前的直播。不要把會被播放器解讀的 | 放進選集。
+        return 'room_' + quote(room['url'], safe='')
 
     @staticmethod
     def _split_id(vod_id):
+        if str(vod_id).startswith('room_'):
+            return [unquote(vod_id[5:]), '', '']
         parts = str(vod_id or '').split('|', 2)
         return parts if len(parts) == 3 else []
 
@@ -87,9 +100,12 @@ class Spider(BaseSpider):
         } for room in rooms]
 
     def homeContent(self, filter):
+        rooms = self._rooms()
+        genders = {room['gender'] for room in rooms}
         return {
-            'class': [{'type_id': key, 'type_name': name} for key, name in self.CATEGORIES],
-            'list': self.homeVideoContent()['list'],
+            'class': [{'type_id': key, 'type_name': name} for key, name in self.CATEGORIES
+                      if key == 'all' or key in genders],
+            'list': self._list(rooms),
         }
 
     def homeVideoContent(self):

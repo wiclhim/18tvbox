@@ -1,23 +1,7 @@
 # -*- coding: utf-8 -*-
-"""StripChat 直播帶票 HTML/API spider for TVBox / OK影視。
+"""StripChat 公開直播。僅顯示站方標記為公開且未開啟售票或團體表演的房間。"""
+import time
 
-原本的 xbpq 設定檔 tv/xbpq/stripchat直播帶票.json 是「直接播放」
-寫法：列表走 zh.stripol.com 的 /api/front/models，播放連結直接
-用 model 的數字 id 拼 edge-hls 的 m3u8，不經過詳情頁。
-
-tv/py 裡現有的 stripchat.py 雖然是同站同 API，但它的
-detailContent 走 /api/front/v2/models/username/{username}/cam，
-在 VM 上回 418、無法取得播放資訊，故不直接改指它；這支 spider
-照原本 xbpq 的直接播放寫法重寫：列表拿 id，playerContent 直接
-拼 edge-hls m3u8，實測 GET 200。
-
-列表 API：{host}/api/front/models?improveTs=false&removeShows=false
-&limit=60&offset={pg}&primaryTag={cateId}&sortBy=viewersRating
-&rcmGrp=A&rbCnGr=true&prxCnGr=false&nic=false
-播放：https://edge-hls.sacfedge.com/hls/{id}/master/{id}_auto.m3u8
-?playlistType=lowLatency
-副標註：groupShowType=ticket 時標 🎫購票表演中（與原設定檔一致）。
-"""
 import requests
 
 try:
@@ -47,35 +31,47 @@ class Spider(BaseSpider):
         super().__init__()
         self.session = requests.Session()
         self.session.headers.update(self.HEADERS)
+        self._pages = {}
 
     def init(self, extend="{}"):
         return None
 
     def getName(self):
-        return "StripChat直播帶票"
+        return "StripChat 公開直播"
 
     def _models(self, tid, pg):
-        offset = (int(pg) - 1) * self.PAGE_SIZE
+        if tid not in dict(self.CATEGORIES):
+            return [], 1
+        page = max(1, int(pg or 1))
+        key = (tid, page)
+        cached = self._pages.get(key)
+        if cached and time.monotonic() - cached[0] < 20:
+            return cached[1], cached[2]
+        offset = (page - 1) * self.PAGE_SIZE
         url = (self.HOST + "/api/front/models?improveTs=false&removeShows=false"
                "&limit=%d&offset=%d&primaryTag=%s&sortBy=viewersRating"
                "&rcmGrp=A&rbCnGr=true&prxCnGr=false&nic=false"
                % (self.PAGE_SIZE, offset, tid))
-        r = self.session.get(url, timeout=25)
-        r.raise_for_status()
-        data = r.json()
+        try:
+            r = self.session.get(url, timeout=(4, 7))
+            if r.status_code != 200:
+                return [], page
+            data = r.json()
+        except (requests.RequestException, ValueError):
+            return [], page
+        if not isinstance(data, dict):
+            return [], page
         items = []
-        for m in data.get("models", []):
+        for m in data.get("models") or []:
+            if not isinstance(m, dict) or m.get("status") != "public" or m.get("groupShowType"):
+                continue
             mid = str(m.get("id", ""))
-            if not mid:
+            if not mid.isdigit():
                 continue
             remarks = []
             viewers = m.get("viewersCount")
             if viewers is not None:
                 remarks.append("%s人在看" % viewers)
-            if m.get("groupShowType") == "ticket":
-                remarks.append("🎫個人購票表演中")
-            elif m.get("groupShowType"):
-                remarks.append("🎫%s" % m.get("groupShowType"))
             pic = ""
             ts = m.get("snapshotTimestamp")
             if ts:
@@ -89,10 +85,14 @@ class Spider(BaseSpider):
             })
         total = data.get("filteredCount") or data.get("totalCount") or 0
         pagecount = (total + self.PAGE_SIZE - 1) // self.PAGE_SIZE if total else 1
+        if len(self._pages) >= 8 and key not in self._pages:
+            self._pages.pop(next(iter(self._pages)))
+        self._pages[key] = (time.monotonic(), items, pagecount)
         return items, pagecount
 
     def homeContent(self, filter):
         return {
+            "list": self.homeVideoContent()["list"],
             "class": [{"type_id": tid, "type_name": name}
                       for tid, name in self.CATEGORIES],
         }
@@ -106,30 +106,38 @@ class Spider(BaseSpider):
         return {"list": items, "page": int(pg), "pagecount": pagecount,
                 "limit": self.PAGE_SIZE, "total": 0}
 
+    def _public_room(self, mid):
+        # 只能從有效清單選取房間。從收藏重開時也要重新核對狀態。
+        if not mid.isdigit():
+            return None
+        key = ("girls", 1)
+        for page, (_, rooms, _) in reversed(list(self._pages.items())):
+            if any(room["vod_id"] == mid for room in rooms):
+                key = page
+                break
+        items, _ = self._models(*key)
+        return next((item for item in items if item["vod_id"] == mid), None)
+
     def detailContent(self, array):
         items = []
-        for mid in array:
-            mid = str(mid).split("|")[0].strip()
-            if not mid:
-                continue
-            edge = ("https://edge-hls.sacfedge.com/hls/%s/master/%s_auto.m3u8"
-                    "?playlistType=lowLatency" % (mid, mid))
-            items.append({
-                "vod_id": mid,
-                "vod_name": mid,
-                "vod_play_from": "StripChat",
-                "vod_play_url": "直播$" + edge,
-            })
+        for value in array or []:
+            mid = str(value).split("|")[0].strip()
+            room = self._public_room(mid)
+            if room:
+                items.append(dict(room, vod_play_from="StripChat", vod_play_url="直播$" + mid))
         return {"list": items}
 
     def searchContent(self, key, quick, pg="1"):
-        # 原 xbpq 設定沒有搜尋，列表 API 亦無關鍵字搜尋；誠實回空。
         return {"list": []}
 
     def playerContent(self, flag, id, vipFlags):
-        url = id
-        if url and "://" not in url:
-            mid = str(url).split("|")[0].strip()
-            url = ("https://edge-hls.sacfedge.com/hls/%s/master/%s_auto.m3u8"
-                   "?playlistType=lowLatency" % (mid, mid))
-        return {"parse": 0, "url": url, "header": self.HEADERS}
+        mid = str(id or "").split("|")[0].strip()
+        if not self._public_room(mid):
+            return {"parse": 0, "url": ""}
+        # 使用一般 HLS 完整分段，避免強制使用低延遲的局部分段。
+        url = "https://edge-hls.sacfedge.com/hls/%s/master/%s_auto.m3u8" % (mid, mid)
+        return {"parse": 0, "playUrl": "", "url": url,
+                "header": {"User-Agent": self.HEADERS["User-Agent"], "Referer": self.HOST + "/"}}
+
+    def destroy(self):
+        self.session.close()

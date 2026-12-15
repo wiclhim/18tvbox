@@ -1,11 +1,8 @@
 # -*- coding: utf-8 -*-
 """91黑料網 HTML spider for TVBox / OK影視。
 
-站方主域名會輪換（隨機子域名＋多個備用域名）：發布頁
-https://91heilw.github.io/publish.js 列出子域名與後綴域名，
-入口頁 https://chigua91.net/ 與 https://active.cosqugir.cc
-會轉到當前主站。spider 每次先解析當前可用主站（快取於
-本次實例內），再抓內容。
+從站方入口取得當前主站，同次開啟共用首頁和第一筆文章的檢查結果。
+遇到驗證或拒絕存取即停止，播放網址仍在選取影片時才向站方取得。
 
 內容分兩種：
 - 吃瓜文章（/archives/{id}/）：列表卡片為 article 內的
@@ -13,12 +10,12 @@ https://91heilw.github.io/publish.js 列出子域名與後綴域名，
   搜尋 /search/{kw}/（會轉到 /tag/{kw}/）。文章內若有
   <video data-playback-cid data-playback-index>，播放走
   POST /playback {cid, index} → data.streams.main（m3u8，
-  實測 200）；沒有影片的文章誠實回空（不硬湊播放連結）。
+  由站方提供）；沒有影片的文章誠實回空（不硬湊播放連結）。
 - 成人短劇（/video/{id}/）：/drama/ 索引頁以 JSON-LD
   ItemList 列出劇名與連結，翻頁 /drama/page/{pg}/；
   詳情頁內嵌 drama-data JSON 列出各集 episode_id，
   播放走 GET /action/drama/play?episode_id={id} →
-  data.url（m3u8，實測 200），在 playerContent 內解析，
+  data.url（m3u8，由站方提供），在 playerContent 內解析，
   避免詳情一次打幾十個 API。
 """
 import json
@@ -27,6 +24,7 @@ import time
 import urllib.parse
 
 import requests
+from lxml import etree
 from urllib.parse import quote, urlsplit
 
 try:
@@ -37,11 +35,7 @@ except ImportError:
 
 
 class Spider(BaseSpider):
-    LANDING = "https://chigua91.net/"
     ACTIVE = "https://active.cosqugir.cc/"
-    PUBLISH_JS = "https://91heilw.github.io/publish.js?20240903"
-    FALLBACKS = ("https://91heiliao.net", "https://91heilw.com",
-                 "https://91hlw17.net")
     HEADERS = {
         "User-Agent": "Mozilla/5.0 (Linux; Android 12) AppleWebKit/537.36 "
                       "(KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36",
@@ -65,7 +59,7 @@ class Spider(BaseSpider):
         ("91-jinman", "91禁漫"),
         ("fancha-heiliao", "反差黑料"),
         ("lieqi-zhongkou", "獵奇重口"),
-        ("drama", "成人短劇"),
+        ("drama", "成人短劇（存取受限）"),
     )
     PAGE_SIZE = 25
 
@@ -74,6 +68,9 @@ class Spider(BaseSpider):
         self.session = requests.Session()
         self.session.headers.update(self.HEADERS)
         self._base = None
+        self._home = None
+        self._checked = {}
+        self._text_only = set()
 
     def _pic_proxy(self):
         base = self.getProxyUrl()
@@ -130,16 +127,38 @@ class Spider(BaseSpider):
         base = self._resolve_base()
         classes = [{"type_id": cid, "type_name": name}
                    for cid, name in self.CATEGORIES]
-        return {"class": classes,
-                "list": self._parse_articles(
-                    self._fetch(base + "/")) if base else [],
+        return {"class": classes, "list": self._home_articles() if base else [],
                 "parse": 0, "jx": 0}
 
     def homeVideoContent(self):
+        return {"list": self._home_articles(), "parse": 0, "jx": 0}
+
+    def _home_articles(self):
         base = self._resolve_base()
-        return {"list": self._parse_dramas(
-            self._fetch(base + "/drama/")) if base else [],
-            "parse": 0, "jx": 0}
+        if not base:
+            return []
+        if not self._home or time.monotonic() - self._home[0] > 60:
+            self._home = (time.monotonic(), self._fetch(base + "/"))
+            self._checked.clear()
+            self._text_only.clear()
+        return self._articles(self._home[1])
+
+    def _articles(self, html):
+        items = self._parse_articles(html)
+        # 置頂文章可能只有圖文。最多檢查首篇，不逐筆請求整頁或預取播放網址。
+        if items and self._base:
+            path = items[0]["vod_id"]
+            if path not in self._checked and len(self._checked) < 16:
+                detail = self._fetch(self._base + path)
+                self._checked[path] = detail
+                if self._text_article(detail):
+                    self._text_only.add(path)
+        return [item for item in items if item["vod_id"] not in self._text_only]
+
+    @staticmethod
+    def _text_article(html):
+        return (bool(re.search(r'<article\b|class="[^"]*post-content', html, re.I))
+                and not re.search(r'<(?:video|source|iframe)\b|data-playback-cid', html, re.I))
 
     def categoryContent(self, tid, pg, filter, extend):
         base = self._resolve_base()
@@ -160,7 +179,7 @@ class Spider(BaseSpider):
             url = "%s/category/%s/" % (base, tid) if page <= 1 else \
                 "%s/category/%s/%d/" % (base, tid, page)
             html = self._fetch(url)
-            items = self._parse_articles(html) if html else []
+            items = self._articles(html) if html else []
         return {"page": page, "pagecount": 9999,
                 "limit": self.PAGE_SIZE, "total": 0,
                 "list": items, "parse": 0, "jx": 0}
@@ -178,7 +197,7 @@ class Spider(BaseSpider):
         else:
             url = "%s/tag/%s/%d/" % (base, enc, page)
         html = self._fetch(url)
-        items = self._parse_articles(html) if html else []
+        items = self._articles(html) if html else []
         return {"page": page, "pagecount": 9999,
                 "limit": self.PAGE_SIZE, "total": 0,
                 "list": items, "parse": 0, "jx": 0}
@@ -190,8 +209,12 @@ class Spider(BaseSpider):
         if not base:
             return {"list": [], "parse": 0, "jx": 0}
         path = str(ids[0]).strip()
-        url = path if path.startswith("http") else base + path
-        html = self._fetch(url)
+        if path.startswith(base + "/"):
+            path = path[len(base):]
+        if not re.fullmatch(r"/(?:archives/\d+|video/\d+(?:/episode/\d+)?)/?", path):
+            return {"list": [], "parse": 0, "jx": 0}
+        url = base + path
+        html = self._checked.get(path) or self._fetch(url)
         if not html:
             return {"list": [], "parse": 0, "jx": 0}
         title = self._title(html)
@@ -203,7 +226,13 @@ class Spider(BaseSpider):
         if "/archives/" in url:
             play_lines = self._article_play_lines(base, url, html)
             if not play_lines:
-                return {"list": [], "parse": 0, "jx": 0}
+                text_only = self._text_article(html)
+                label = "這篇只有圖文" if text_only else "未取得影片資料"
+                if text_only:
+                    self._text_only.add(path)
+                return {"list": [{"vod_id": path, "vod_name": title,
+                                  "vod_remarks": label, "vod_content": label,
+                                  "vod_play_from": "", "vod_play_url": ""}]}
             return {"list": [{
                 "vod_id": str(ids[0]),
                 "vod_name": title,
@@ -254,12 +283,12 @@ class Spider(BaseSpider):
             except (requests.RequestException, ValueError):
                 pass
             return {"parse": 0, "playUrl": "", "url": ""}
-        if re.fullmatch(r"article:\d+:\d+:\d+", token) and base:
-            _, cid, index, post = token.split(":")
+        if re.fullmatch(r"article[:_]\d+[:_]\d+[:_]\d+", token) and base:
+            _, cid, index, post = re.split("[:_]", token)
             page = base + "/archives/" + post + "/"
             return {"parse": 0, "playUrl": "", "url": self._article_stream(base, page, cid, index),
                     "header": {"User-Agent": self.HEADERS["User-Agent"], "Referer": page}}
-        if not token:
+        if not token.startswith(("https://", "http://")):
             return {"parse": 0, "playUrl": "", "url": ""}
         return {"parse": 0, "playUrl": "", "url": token,
                 "header": {"User-Agent": self.HEADERS["User-Agent"],
@@ -267,7 +296,7 @@ class Spider(BaseSpider):
 
     def isVideoFormat(self, url):
         u = str(url or "").lower()
-        return u.endswith(".m3u8") or ".m3u8?" in u or u.endswith(".mp4")
+        return urlsplit(u).path.endswith((".m3u8", ".mp4"))
 
     def manualVideoCheck(self):
         return False
@@ -279,69 +308,31 @@ class Spider(BaseSpider):
     def _resolve_base(self):
         if self._base:
             return self._base
-        candidates = []
-        # 1. 入口頁找主站連結（cosqugir.cc 的隨機子域名入口），跟隨跳轉。
         try:
-            resp = self.session.get(self.LANDING, timeout=15)
-            for href in re.findall(
-                    r'href="(https?://[^"]+)"', resp.text):
-                if "cosqugir.cc" in href:
-                    candidates.append(href.rstrip("/"))
+            response = self.session.get(self.ACTIVE, timeout=(4, 7))
         except requests.RequestException:
-            pass
-        # 2. active 入口（跟隨跳轉到隨機子域名主站）。
-        candidates.append(self.ACTIVE.rstrip("/"))
-        # 3. 發布頁 publish.js 的隨機子域名組合。
-        try:
-            resp = self.session.get(self.PUBLISH_JS, timeout=15)
-            subs = re.findall(
-                r"var subdomains = \[(.*?)\];", resp.text, re.S)
-            urls = re.findall(r"var urls=\[(.*?)\];", resp.text, re.S)
-            if subs and urls:
-                sub_list = re.findall(r"'([a-z]+)'", subs[0])
-                url_list = re.findall(r"'([a-z0-9.-]+\.[a-z]+)'",
-                                      urls[0])
-                for dom in url_list:
-                    for sub in sub_list[:3]:
-                        candidates.append(
-                            "https://%s.%s" % (sub, dom))
-        except requests.RequestException:
-            pass
-        candidates.extend(self.FALLBACKS)
-        seen = set()
-        for cand in candidates:
-            if cand in seen:
-                continue
-            seen.add(cand)
-            try:
-                resp = self.session.get(cand + "/", timeout=15)
-                final = resp.url.rstrip("/")
-                # 必須是真正的主站（有文章卡片）；入口／發布頁
-                # 也含「91黑料网」字樣，不能只憑站名判斷。
-                if resp.status_code == 200 and (
-                        "post-card-title" in resp.text):
-                    self._base = final
-                    return self._base
-            except requests.RequestException:
-                continue
-        return ""
+            return ""
+        html = self._page_html(response)
+        if "post-card-title" not in html or not response.url.startswith("https://"):
+            return ""
+        self._base = response.url.rstrip("/")
+        self._home = (time.monotonic(), html)
+        return self._base
+
+    @staticmethod
+    def _page_html(response):
+        if response.status_code != 200:
+            return ""
+        html = response.content.decode("utf-8", "replace")
+        if any(word in html for word in ("Attention Required", "cf-challenge", "cf_chl_opt")):
+            return ""
+        return html
 
     def _fetch(self, url):
-        for attempt in range(3):
-            try:
-                resp = self.session.get(url, timeout=20)
-            except requests.RequestException:
-                time.sleep(1 + attempt)
-                continue
-            if resp.status_code != 200:
-                time.sleep(1 + attempt)
-                continue
-            text = resp.text or ""
-            if "Attention Required" in text or "cf-challenge" in text:
-                time.sleep(1 + attempt)
-                continue
-            return text
-        return ""
+        try:
+            return self._page_html(self.session.get(url, timeout=(4, 7)))
+        except requests.RequestException:
+            return ""
 
     def _parse_articles(self, html):
         items = []
@@ -408,16 +399,21 @@ class Spider(BaseSpider):
     def _article_play_lines(self, base, url, html):
         """文章內每支影片各取一條播放連結。"""
         lines = []
-        tags = re.findall(
-            r'<video[^>]*data-playback-cid="(\d+)"'
-            r'[^>]*data-playback-index="(\d+)"', html)
         post = re.search(r"/archives/(\d+)", url)
+        if not post:
+            return lines
+        root = etree.HTML(html)
+        if root is None:
+            return lines
+        # 屬性次序、引號與換行會變動，同一段也可能有行動版及桌面版兩份。
+        tags = []
+        for node in root.xpath("//video[@data-playback-cid and @data-playback-index]"):
+            pair = (node.get("data-playback-cid").strip(), node.get("data-playback-index").strip())
+            if all(value.isdigit() for value in pair) and pair not in tags:
+                tags.append(pair)
         for idx, (cid, vindex) in enumerate(tags):
             label = "播放" if len(tags) == 1 else "第%d段" % (idx + 1)
-            token = ("article:%s:%s:%s" % (cid, vindex, post.group(1)) if post
-                     else self._article_stream(base, url, cid, vindex))
-            if token:
-                lines.append("%s$%s" % (label, token))
+            lines.append("%s$article_%s_%s_%s" % (label, cid, vindex, post.group(1)))
         return lines
 
     def _article_stream(self, base, url, cid, index):
@@ -429,7 +425,11 @@ class Spider(BaseSpider):
             resp.raise_for_status()
             body = resp.json()
             if body.get("code") == 0:
-                return ((body.get("data") or {}).get("streams") or {}).get("main") or ""
+                main = ((body.get("data") or {}).get("streams") or {}).get("main")
+                if isinstance(main, str) and main.strip():
+                    target = urllib.parse.urljoin(url, main.strip())
+                    if target.startswith("https://") and self.isVideoFormat(target):
+                        return target
         except (requests.RequestException, ValueError, AttributeError):
             pass
         return ""
