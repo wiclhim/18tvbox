@@ -1048,7 +1048,7 @@
 			"key": "一个区",
 			"name": "🔍一個區[py][免翻]",
 			"type": 3,
-			"api": "https://fastly.jsdelivr.net/gh/wiclhim/ihsun@main/tv/py/一個區.py",
+			"api": "https://raw.githubusercontent.com/wiclhim/ihsun/87716cbb6f78bec505dfd8339917a09a16394abe/tv/py/一個區.py",
 			"searchable": 1,
 			"quickSearch": 1,
 			"style": {
@@ -1061,7 +1061,7 @@
 			"key": "九个区",
 			"name": "九個區[py][無搜]",
 			"type": 3,
-			"api": "https://fastly.jsdelivr.net/gh/wiclhim/ihsun@main/tv/py/九個區.py",
+			"api": "https://raw.githubusercontent.com/wiclhim/ihsun/87716cbb6f78bec505dfd8339917a09a16394abe/tv/py/九個區.py",
 			"searchable": 0,
 			"quickSearch": 0,
 			"style": {
@@ -1119,9 +1119,9 @@
 		
 		{
 			"key": "csp_xbpq_s直播带票",
-			"name": "🎫StripChat[直播][免翻][py]",
+			"name": "StripChat[公開直播][py]",
 			"type": 3,
-			"api": "https://fastly.jsdelivr.net/gh/wiclhim/ihsun@main/tv/py/StripChat直播帶票.py",
+			"api": "https://raw.githubusercontent.com/wiclhim/ihsun/87716cbb6f78bec505dfd8339917a09a16394abe/tv/py/StripChat直播帶票.py",
 			"searchable": 0,
 			"quickSearch": 0,
 			"filterable": 0,
@@ -1282,7 +1282,7 @@
 			"key": "csp_xbpq_91黑料网.json",
 			"name": "🔍91黑料網[py]",
 			"type": 3,
-			"api": "https://raw.githubusercontent.com/wiclhim/ihsun/main/tv/py/91黑料網.py",
+			"api": "https://raw.githubusercontent.com/wiclhim/ihsun/87716cbb6f78bec505dfd8339917a09a16394abe/tv/py/91黑料網.py",
 			"searchable": 1,
 			"quickSearch": 1,
 			"filterable": 0,
@@ -1378,7 +1378,7 @@
 			"key": "csp_XYQHiker_bongacams直播",
 			"name": "🔞BongaCams[直播][py]",
 			"type": 3,
-			"api": "https://raw.githubusercontent.com/wiclhim/ihsun/main/tv/py/bongacams_live.py",
+			"api": "https://raw.githubusercontent.com/wiclhim/ihsun/87716cbb6f78bec505dfd8339917a09a16394abe/tv/py/bongacams_live.py",
 			"searchable": 0,
 			"quickSearch": 0,
 			"filterable": 0,
@@ -1417,7 +1417,7 @@
 			"key": "airav_io_py",
 			"name": "🔞AirAV[py]",
 			"type": 3,
-			"api": "https://raw.githubusercontent.com/wiclhim/ihsun/main/tv/py/airav_io.py",
+			"api": "https://raw.githubusercontent.com/wiclhim/ihsun/87716cbb6f78bec505dfd8339917a09a16394abe/tv/py/airav_io.py",
 			"searchable": 1,
 			"quickSearch": 1,
 			"filterable": 0,
@@ -1466,19 +1466,6 @@
 			}
 		},
 		
-		{
-			"key": "csp_XYQHiker_鉴黄师",
-			"name": "🔞鑑黃師[py][清單受限]",
-			"type": 3,
-			"api": "https://fastly.jsdelivr.net/gh/wiclhim/ihsun@a0cdd06/tv/py/javrate.py",
-			"searchable": 1,
-			"quickSearch": 1,
-			"filterable": 0,
-			"style": {
-				"type": "rect",
-				"ratio": 1.6
-			}
-		},
 		{
 			"key": "csp_XYQHiker_正妹AV",
 			"name": "🔍🔞正妹AV[py]",
@@ -1562,19 +1549,6 @@
 			"name": "🔍🔞MissAV.app[py]",
 			"type": 3,
 			"api": "https://fastly.jsdelivr.net/gh/wiclhim/ihsun@main/tv/py/missav_app.py",
-			"searchable": 1,
-			"quickSearch": 1,
-			"filterable": 0,
-			"style": {
-				"type": "rect",
-				"ratio": 1.6
-			}
-		},
-		{
-			"key": "csp_XYQHiker_soporn",
-			"name": "🔞Soporn[py]❌",
-			"type": 3,
-			"api": "https://fastly.jsdelivr.net/gh/wiclhim/ihsun@main/tv/py/soporn.py",
 			"searchable": 1,
 			"quickSearch": 1,
 			"filterable": 0,
@@ -1714,19 +1688,6 @@
 			}
 		},
 		{
-			"key": "csp_XYQHiker_52av论坛",
-			"name": "🔞52av論壇[py]",
-			"type": 3,
-			"api": "https://raw.githubusercontent.com/wiclhim/ihsun/main/tv/py/52av2.py",
-			"searchable": 1,
-			"quickSearch": 1,
-			"filterable": 0,
-			"style": {
-				"type": "rect",
-				"ratio": 1.8
-			}
-		},
-		{
 			"key": "csp_XYQHiker_后宫电影院",
 			"name": "🔍🔞後宮電影院[py]",
 			"type": 3,
@@ -1763,19 +1724,6 @@
 			"style": {
 				"type": "rect",
 				"ratio": 0.75
-			}
-		},
-		{
-			"key": "csp_XYQHiker_波波",
-			"name": "🔞波波[py]",
-			"type": 3,
-			"api": "https://fastly.jsdelivr.net/gh/wiclhim/ihsun@main/tv/py/boboporn.py",
-			"searchable": 1,
-			"quickSearch": 1,
-			"filterable": 0,
-			"style": {
-				"type": "rect",
-				"ratio": 1.8
 			}
 		},
 		{
@@ -1948,19 +1896,6 @@
 			}
 		},
 		{
-			"key": "csp_XYQHiker_91pinse",
-			"name": "🔞91pinse[py]",
-			"type": 3,
-			"api": "https://fastly.jsdelivr.net/gh/wiclhim/ihsun@main/tv/py/91pinse.py",
-			"searchable": 1,
-			"quickSearch": 1,
-			"filterable": 0,
-			"style": {
-				"type": "rect",
-				"ratio": 1.6
-			}
-		},
-		{
 			"key": "csp_XYQHiker_鲨鱼av",
 			"name": "🔍🔞鯊魚av[py][免翻]",
 			"type": 3,
@@ -1987,51 +1922,6 @@
 		},
 		
 		
-		{
-			"key": "XOJAV(gm)",
-			"name": "XOJAV[gm]",
-			"type": 3,
-			"searchable": 1,
-			"quickSearch": 1,
-			"changeable": 0,
-			"jar": "https://raw.githubusercontent.com/wiclhim/ihsun/main/tv/gm/gm.jar",
-			"style": {
-				"type": "rect",
-				"ratio": 1.78
-			},
-			"api": "csp_GM",
-			"ext": {
-				"userScript": "https://fastly.jsdelivr.net/gh/wiclhim/ihsun@main/tv/gm/xojav.user.js",
-				"debug": false,
-				"webViewSettings": {
-					"blockNetworkImage": true,
-					"blockList": [
-						"*.css*",
-						"*.ico*",
-						"*.png*",
-						"*.svg",
-						"https://*.googleapis.com/*",
-						"https://*.googletagmanager.com/*",
-						"https://*.magsrv.com/*",
-						"https://*.pemsrv.com/*"
-					]
-				},
-				"spider": {
-					"homeContent": {
-						"loadUrl": "https://xojav.tv/?lang=zh"
-					},
-					"categoryContent": {
-						"loadUrl": "https://xojav.tv/${tid}${sort_by:-}&mode=async&function=get_block&from=${pg:-1}"
-					},
-					"detailContent": {
-						"loadUrl": "https://xojav.tv/videos/${id}"
-					},
-					"searchContent": {
-						"loadUrl": "https://xojav.tv/search/${key}/?mode=async&function=get_block&sort_by=most_relevant&from_videos=${pg:-1}"
-					}
-				}
-			}
-		},
 		{
 			"key": "AIvin[🌈采集]",
 			"name": "🔞AIvin[無水印][免翻][🌈採集]",
